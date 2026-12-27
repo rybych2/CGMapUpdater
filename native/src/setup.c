@@ -774,9 +774,9 @@ static const WCHAR *maps_warn(void)
                          L"\n\nAchtung: Es sind noch keine OSM-Karten auf dem Gerät, CityGuide hätte keine Karten. Besser zuerst laden.");
     if (ovr_missing()) {
         static WCHAR t[300];
-        wfmt(t, 300, T(L"\n\nВнимание: нет обзорной карты %s, без неё не работает поиск. Лучше сначала скачать её загрузчиком.",
-                       L"\n\nAttention: the overview map %s is missing, search does not work without it. Better download it first.",
-                       L"\n\nAchtung: Die Übersichtskarte %s fehlt, ohne sie geht die Suche nicht. Besser zuerst laden."), ovr_missing());
+        wfmt(t, 300, T(L"\n\nВнимание: нет обзорной карты %s. Лучше сначала скачать её загрузчиком.",
+                       L"\n\nAttention: the overview map %s is missing. Better download it first.",
+                       L"\n\nAchtung: Die Übersichtskarte %s fehlt. Besser zuerst laden."), ovr_missing());
         return t;
     }
     return L"";
@@ -785,9 +785,9 @@ static const WCHAR *maps_warn(void)
 static const WCHAR *maps_next(void)
 {
     if (m_osm && !ovr_missing()) return L"";
-    return T(L"\n\nТеперь скачайте загрузчиком карты своих областей и обзорную карту страны (код с OVRV): без неё не работает поиск.",
-             L"\n\nNow download the maps of your regions and the overview map of the country (code with OVRV): search does not work without it.",
-             L"\n\nLaden Sie nun die Karten Ihrer Regionen und die Übersichtskarte des Landes (Code mit OVRV): Ohne sie geht die Suche nicht.");
+    return T(L"\n\nТеперь скачайте загрузчиком карты своих областей и обзорную карту страны (код с OVRV).",
+             L"\n\nNow download the maps of your regions and the overview map of the country (code with OVRV).",
+             L"\n\nLaden Sie nun die Karten Ihrer Regionen und die Übersichtskarte des Landes (Code mit OVRV).");
 }
 static void scr_maps(void)
 {
