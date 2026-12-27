@@ -194,6 +194,6 @@ Almost everything can be changed in the program itself. The file is useful if yo
 
 **Cameras were not updated.** Check that the "Speed cameras" row is selected and that the login and password are entered in the settings. The reason is shown in the row itself and at the bottom of the window.
 
-**The map is drawn slowly.** Turn optimization on and choose a lower "Detalisation level" in CityGuide: Settings → Maps → View. The [CityGuide patch](#the-cityguide-patch) helps too.
+**The map is drawn slowly.** Check that the map is optimized: the list should say "up to date, optimized". If it does, make sure the [CityGuide patch](#the-cityguide-patch) is applied. Start the installer `Updater.exe` again, [the same way as for the installation](installation.en.md), and look at the "Patch CityGuide" check box. If it is not selected, select it and press "Apply".
 
 **Need help?** Open an [issue](https://github.com/rybych2/CGMapUpdater/issues), describe what you did and attach both logs: `CGMapUpdater.log` and the one for the previous day, `CGMapUpdater.old.log`.
