@@ -510,7 +510,7 @@ static void look(void)
     s_exe = file_exists(g_target); s_same = s_path = s_menu = s_extra = 0; for (n = 0; n < NEXTRA; n++) g_xst[n] = -1;
     s_newer = 0;
     if (s_exe && (b = load(g_src, &n, 0x4000000)) != 0) { s_same = file_is(g_target, b, n); free(b); }
-    if (s_exe && !s_same && (b = load(g_target, &n, 0x4000000)) != 0) { u32 v = exe_ok(b, n) ? build_of(b, n) : 0; free(b); if (v > APP_BUILD) { s_newer = v; s_same = 1; logw(L"загрузчик на магнитоле новее (%s) - не заменяю", inst_ver()); } }
+    if (s_exe && !s_same && (b = load(g_target, &n, 0x4000000)) != 0) { u32 v = exe_ok(b, n) ? build_of(b, n) : 0; free(b); if (v > APP_BUILD) { s_newer = v; s_same = 1; logw(L"загрузчик на ММС новее (%s) - не заменяю", inst_ver()); } }
     path_join(p, g_cg, L"default.ini");
     if (text_load(&x, p)) { ini_get(&x, L"UpdaterPath=", v, MAX_PATH); s_path = !wicmp(v, g_target); free(x.t); }
     path_join(p, g_cg, LANGPACK);
@@ -571,7 +571,7 @@ static int do_install(void)
     logw(L"--- установка");
     b = load(g_src, &n, 0x4000000);
     if (!b || !exe_ok(b, n)) { free(b); wcpy(g_why, T(L"файл UPDATE\\CGMapUpdater.exe на карте повреждён или его нет", L"the file UPDATE\\CGMapUpdater.exe on the card is missing or damaged", L"die Datei UPDATE\\CGMapUpdater.exe auf der Karte fehlt oder ist beschädigt")); logw(L"ОШИБКА: %s", g_why); return 0; }
-    if (GetDiskFreeSpaceExW(g_cg, &fr, &a, &c) && fr.QuadPart < (u32)mb * 1000000u) { free(b); wfmt(g_why, 300, T(L"в памяти магнитолы мало места, нужно %d МБ", L"not enough free memory on the head unit, %d MB needed", L"zu wenig freier Speicher im Gerät, %d MB nötig"), mb); logw(L"ОШИБКА: %s", g_why); return 0; }
+    if (GetDiskFreeSpaceExW(g_cg, &fr, &a, &c) && fr.QuadPart < (u32)mb * 1000000u) { free(b); wfmt(g_why, 300, T(L"в памяти ММС мало места, нужно %d МБ", L"not enough free memory on the head unit, %d MB needed", L"zu wenig freier Speicher im Gerät, %d MB nötig"), mb); logw(L"ОШИБКА: %s", g_why); return 0; }
     ok = s_newer || file_is(g_target, b, n) || replace_file(g_target, b, n);
     free(b);
     /* пункт меню - последним: он не должен вести в никуда */
@@ -769,7 +769,7 @@ static void chk_show(void) { g_chkvis = 1; layout(); InvalidateRect(g_wnd, 0, TR
 /* чего не хватит без штатных карт; пусто - всё нужное из OSM уже скачано */
 static const WCHAR *maps_warn(void)
 {
-    if (!m_osm) return T(L"\n\nВнимание: карт OSM на магнитоле ещё нет, СитиГид останется без карт. Лучше сначала скачать их загрузчиком.",
+    if (!m_osm) return T(L"\n\nВнимание: карт OSM на ММС ещё нет, СитиГид останется без карт. Лучше сначала скачать их загрузчиком.",
                          L"\n\nAttention: there are no OSM maps on the head unit yet, CityGuide will have no maps. Better download them first.",
                          L"\n\nAchtung: Es sind noch keine OSM-Karten auf dem Gerät, CityGuide hätte keine Karten. Besser zuerst laden.");
     if (ovr_missing()) {
@@ -835,7 +835,7 @@ static void scr_start(void)
     look(); maps_look();
     g_want = CAN_CACHE && !ALL_SET ? 1 : x_big;         /* при установке патч предлагаем сразу; когда всё стоит - показываем, как есть */
     if (!s_exe && !s_path) {
-        wfmt(g_body, 1400, T(L"Программа скачивает карты России и других стран и базу камер через Wi-Fi прямо на магнитоле.\n\nОна добавится в меню СитиГида: Меню → Разное → Настройки → «Обновить карты». Ещё откроются скрытые пункты «Детализация карты», «Снимок экрана» и «Треки». Ваши карты, маршруты и настройки не изменятся.",
+        wfmt(g_body, 1400, T(L"Программа скачивает карты России и других стран и базу камер через Wi-Fi прямо на ММС.\n\nОна добавится в меню СитиГида: Меню → Разное → Настройки → «Обновить карты». Ещё откроются скрытые пункты «Детализация карты», «Снимок экрана» и «Треки». Ваши карты, маршруты и настройки не изменятся.",
                              L"The program downloads maps of Russia and 32 other countries and the speed camera database over Wi-Fi right on the head unit.\n\nIt will be added to the CityGuide menu as \"Update maps\", in the settings list. The hidden items \"Detalisation level\", \"Screenshot\" and \"Tracks\" will be opened too. Your maps, routes and settings will not change.",
                              L"Das Programm lädt Karten von Russland und 32 weiteren Ländern sowie die Blitzerdatenbank per WLAN direkt auf das Gerät.\n\nEs erscheint im CityGuide-Menü in den Einstellungen als \"Karten laden\". Auch die versteckten Punkte \"Detaillierte Karte\", \"Bildschirmabzug\" und \"Tracks\" werden freigeschaltet. Ihre Karten, Routen und Einstellungen bleiben unverändert."));
         screen(T(L"Установить загрузчик карт?", L"Install the map downloader?", L"Karten-Downloader installieren?"), 0, A_INSTALL, A_EXIT, 0);
@@ -847,7 +847,7 @@ static void scr_start(void)
         screen(T(L"Уже установлено", L"Already installed", L"Bereits installiert"), 0, A_EXIT, A_REMOVE, MAPS_BTN);
         if (!g_hand) { g_count = AUTO_S; g_tick = GetTickCount(); btn_text(0); }
     } else {
-        wfmt(g_body, 1400, s_exe && !s_same ? T(L"На магнитоле стоит другая версия загрузчика карт, на карте - %s.\n\nНастройки загрузчика и отмеченные карты сохранятся.", L"The head unit has a different version of the map downloader; the card has %s.\n\nThe downloader settings and selected maps will be kept.", L"Auf dem Gerät ist eine andere Version des Karten-Downloaders, auf der Karte ist %s.\n\nEinstellungen und markierte Karten bleiben erhalten.")
+        wfmt(g_body, 1400, s_exe && !s_same ? T(L"На ММС стоит другая версия загрузчика карт, на карте - %s.\n\nНастройки загрузчика и отмеченные карты сохранятся.", L"The head unit has a different version of the map downloader; the card has %s.\n\nThe downloader settings and selected maps will be kept.", L"Auf dem Gerät ist eine andere Version des Karten-Downloaders, auf der Karte ist %s.\n\nEinstellungen und markierte Karten bleiben erhalten.")
                                              : T(L"Загрузчик карт установлен не полностью: например, СитиГид обновили и пункт меню пропал. Версия на карте - %s.\n\nНастройки загрузчика и отмеченные карты сохранятся.", L"The map downloader is only partly installed: for example, CityGuide was updated and the menu item is gone. Version on the card: %s.\n\nThe downloader settings and selected maps will be kept.", L"Der Karten-Downloader ist nur teilweise installiert, z. B. weil CityGuide aktualisiert wurde. Version auf der Karte: %s.\n\nEinstellungen und markierte Karten bleiben erhalten."), APP_VER);
         screen(T(L"Обновить загрузчик карт?", L"Update the map downloader?", L"Karten-Downloader aktualisieren?"), 0, A_INSTALL, A_REMOVE, A_EXIT);
     }
@@ -978,7 +978,7 @@ static void paint_chk(HWND w, HDC dc)
     DrawTextW(dc, T(L"Применить патч для СитиГида: увеличить кэш объектов карты", L"Patch CityGuide: enlarge the map object cache", L"CityGuide patchen: Cache für Kartenobjekte vergrößern"), -1, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     if (x_big) wcpy(s, T(L"Патч применён. Снимите галочку, чтобы вернуть исходный СитиГид.", L"The patch is applied. Clear the check mark to restore the original CityGuide.", L"Patch ist angewendet. Häkchen entfernen, um das originale CityGuide wiederherzustellen."));
     else if (can) wcpy(s, T(L"Будет изменена сама программа СитиГид. Исходная сохранится, её можно вернуть.", L"The CityGuide program itself will be changed. The original is kept and can be restored.", L"Das Programm CityGuide selbst wird geändert. Das Original bleibt gesichert."));
-    else if (x_known) wcpy(s, T(L"Недоступно: на этой магнитоле слишком мало памяти.", L"Not available: this head unit has too little memory.", L"Nicht verfügbar: Dieses Gerät hat zu wenig Speicher."));
+    else if (x_known) wcpy(s, T(L"Недоступно: на этой ММС слишком мало памяти.", L"Not available: this head unit has too little memory.", L"Nicht verfügbar: Dieses Gerät hat zu wenig Speicher."));
     else if (!wcmp(x_ver, NAV_VER)) wcpy(s, T(L"Недоступно: версия 7.9.7.240, но её файл кем-то изменён. Нужен исходный.", L"Not available: version 7.9.7.240, but its file was modified. The original is needed.", L"Nicht verfügbar: Version 7.9.7.240, aber die Datei wurde verändert."));
     else wfmt(s, 200, T(L"Недоступно: нужен СитиГид 7.9.7.240, а здесь %s.", L"Not available: CityGuide 7.9.7.240 is needed, this one is %s.", L"Nicht verfügbar: CityGuide 7.9.7.240 nötig, hier ist %s."), x_ver[0] ? x_ver : T(L"другая версия", L"another version", L"eine andere Version"));
     SelectObject(dc, g_fsub); SetTextColor(dc, can ? C_DIM : C_BAD); t.top = 29; t.bottom = 50;
@@ -1085,7 +1085,7 @@ static int app_main(HINSTANCE inst)
         logw(L"СитиГид открыт - прошу закрыть");
         screen(T(L"Сначала закройте СитиГид", L"Close CityGuide first", L"Bitte zuerst CityGuide schließen"), 1, A_EXIT, 0, 0);
     } else if (!found) {
-        wcpy(g_body, T(L"Ни на одном носителе нет папки CityGuide с файлом CityGuideCE.exe. Загрузчик карт работает только вместе с навигатором СитиГид на этой магнитоле.", L"No CityGuide folder with CityGuideCE.exe was found. The map downloader works only with the CityGuide navigator on this head unit.", L"Es wurde kein Ordner CityGuide mit CityGuideCE.exe gefunden. Der Karten-Downloader arbeitet nur mit dem Navigator CityGuide auf diesem Gerät."));
+        wcpy(g_body, T(L"Ни на одном носителе нет папки CityGuide с файлом CityGuideCE.exe. Загрузчик карт работает только вместе с навигатором СитиГид на этой ММС.", L"No CityGuide folder with CityGuideCE.exe was found. The map downloader works only with the CityGuide navigator on this head unit.", L"Es wurde kein Ordner CityGuide mit CityGuideCE.exe gefunden. Der Karten-Downloader arbeitet nur mit dem Navigator CityGuide auf diesem Gerät."));
         logw(L"СитиГид не найден");
         screen(T(L"СитиГид не найден", L"CityGuide not found", L"CityGuide nicht gefunden"), 1, A_EXIT, 0, 0);
     } else {

@@ -660,7 +660,7 @@ static int parse_items(const char *js, void (*cb)(Item *, void *), void *ctx)
 static void net_result(void)
 {
     int k = g_stop ? g_offline : net_offline;
-    if (k != g_offline) logw(k == 1 ? L"интернета нет: магнитола не подключена к сети" : k ? L"сеть есть, но сервер карт недоступен" : L"интернет есть");
+    if (k != g_offline) logw(k == 1 ? L"интернета нет: ММС не подключена к сети" : k ? L"сеть есть, но сервер карт недоступен" : L"интернет есть");
     g_offline = k; g_off_tick = GetTickCount(); refresh();
 }
 static char *api_list(const char *key, WCHAR *err, int errmax)
@@ -764,7 +764,7 @@ static int load_list(void)
     if (cty_list(cl, sizeof cl)) status(T(L"Список загружен, карт: %d (%a).", L"List loaded, maps: %d (%a).", L"Liste geladen, Karten: %d (%a)."), total, cl);
     return 0;
 fail:
-    if (g_offline) status(g_offline == 1 ? T(L"Нет интернета: список карт не загружен. Подключите магнитолу к Wi-Fi.", L"No internet: the map list is not loaded. Connect the unit to Wi-Fi.", L"Kein Internet: Kartenliste nicht geladen. Gerät mit WLAN verbinden.")
+    if (g_offline) status(g_offline == 1 ? T(L"Нет интернета: список карт не загружен. Подключите ММС к Wi-Fi.", L"No internet: the map list is not loaded. Connect the unit to Wi-Fi.", L"Kein Internet: Kartenliste nicht geladen. Gerät mit WLAN verbinden.")
                                       : T(L"Сеть есть, но интернет не отвечает (%s).", L"Connected, but the internet does not respond (%s).", L"Verbunden, aber das Internet antwortet nicht (%s)."), err);
     else status(T(L"Не удалось получить список карт: %s", L"Could not get the map list: %s", L"Kartenliste konnte nicht geladen werden: %s"), err);
     return -1;
@@ -2096,8 +2096,8 @@ list_done:
         SetTextColor(dc, RGB(255, 255, 255)); SelectObject(dc, fName);
         r.left += 12; r.right -= 8; r.top += 4; DrawTextW(dc, g_offline == 1 ? T(L"Нет интернета", L"No internet connection", L"Keine Internetverbindung") : T(L"Интернет не отвечает", L"The internet does not respond", L"Das Internet antwortet nicht"), -1, &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, fHdr); r.top += 28;
-        DrawTextW(dc, g_offline == 1 ? T(L"Подключите магнитолу к Wi-Fi, например к точке доступа телефона. Список карт загрузится сам, как только появится связь.", L"Connect the unit to Wi-Fi, for example to your phone's hotspot. The map list will load by itself once connected.", L"Gerät mit WLAN verbinden, z. B. mit dem Hotspot des Telefons. Die Kartenliste lädt dann von selbst.")
-                                     : T(L"К Wi-Fi магнитола подключена, но сервер карт недоступен. Проверьте мобильный интернет на телефоне. Повторяю каждые полминуты.", L"Wi-Fi is connected, but the map server cannot be reached. Check the phone's mobile data. Retrying every 30 seconds.", L"WLAN ist verbunden, aber der Kartenserver ist nicht erreichbar. Mobile Daten am Telefon prüfen. Neuer Versuch alle 30 s."), -1, &r, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+        DrawTextW(dc, g_offline == 1 ? T(L"Подключите ММС к Wi-Fi, например к точке доступа телефона. Список карт загрузится сам, как только появится связь.", L"Connect the unit to Wi-Fi, for example to your phone's hotspot. The map list will load by itself once connected.", L"Gerät mit WLAN verbinden, z. B. mit dem Hotspot des Telefons. Die Kartenliste lädt dann von selbst.")
+                                     : T(L"К Wi-Fi ММС подключена, но сервер карт недоступен. Проверьте мобильный интернет на телефоне. Повторяю каждые полминуты.", L"Wi-Fi is connected, but the map server cannot be reached. Check the phone's mobile data. Retrying every 30 seconds.", L"WLAN ist verbunden, aber der Kartenserver ist nicht erreichbar. Mobile Daten am Telefon prüfen. Neuer Versuch alle 30 s."), -1, &r, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
     }
     draw_gear(dc);
     {   /* свернуть */
