@@ -1,0 +1,13 @@
+/bin/
+/native/tools/
+/native/obj/
+/native/pc/
+/установка с карты/
+__pycache__/
+*.ini
+!/docs/CGMapUpdater-example.ini
+*.log
+*.exe
+*.rsr
+*.cgnet
+*.bkm
