@@ -17,8 +17,8 @@
 #include <stdarg.h>
 #include <stdint.h>
 
-#define APP_VER L"2.9.5"
-#define APP_BUILD 20905          /* 2.9.5 -> 2*10000 + 9*100 + 5; менять вместе с APP_VER */
+#define APP_VER L"2.9.6"
+#define APP_BUILD 20906          /* 2.9.6 -> 2*10000 + 9*100 + 6; менять вместе с APP_VER */
 #define APP_COPY L"\x00A9 2026 Alexander Rybalkin"
 
 /* Язык надписей: 0 - русский, 1 - английский, 2 - немецкий. Журнал всегда по-русски. */

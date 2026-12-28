@@ -38,7 +38,9 @@ The installer finds the CityGuide folder itself: it is `CityGuide` or `Navi\City
 
 ## After installing
 
-The downloader opens from CityGuide: go to its settings, scroll down and tap "Update maps".
+The downloader opens from CityGuide: Settings → Maps → "Update maps". If your CityGuide build has a modified menu, the path may differ: the installer shows it on its last screen.
+
+Starting the downloader from CityGuide has been tested only with the stock shell of the head unit. With custom shells it is not guaranteed: close CityGuide and start `CGMapUpdater.exe` from the CityGuide folder separately, through a launcher or the engineering menu.
 
 Downloading needs internet over Wi-Fi, for example a hotspot on your phone. **Speed cameras need an account at [openspeedcam.net](https://openspeedcam.net):** register there and enter the login and password in the downloader settings (gear icon).
 
@@ -89,5 +91,6 @@ The originals of the changed files are kept next to them, in the `CGMapUpdater.b
 - **CityGuide opened right away.** Check the folder and file names, restart the unit and tap the navigation tile again. If that does not help, install by hand with the second method.
 - **"Close CityGuide first", or nothing appears on start.** CityGuide is still running. Close it with "Exit" and start `Updater.exe` again.
 - **"CityGuide not found".** There is no `CityGuide` folder with `CityGuideCE.exe` on the storage of the head unit.
-- **"This CityGuide version is not supported".** It cannot start an update from its menu, so the installer changes nothing. In this case you can copy the downloader yourself and start it by hand: go to the Windows desktop through the engineering menu and copy `CGMapUpdater.exe` from the `UPDATE` folder to the CityGuide folder. Close CityGuide before starting the downloader.
+- **"The downloader must be started by hand".** The "Update maps" item cannot be added to your version of CityGuide. Press "Install": the downloader is copied to the CityGuide folder, and the patch is applied too if it fits and is selected. You will have to start the downloader by hand: close CityGuide, go to the Windows desktop through the engineering menu and open `CGMapUpdater.exe` in the file explorer. The installer shows the full path on the screen.
+- **"Not everything was installed".** The downloader, the menu item and the patch are installed independently of each other. The screen says what worked, what did not and why. Fix the cause and press the install button again.
 - **Another error.** Open an [issue](https://github.com/rybych2/CGMapUpdater/issues) and attach `CGSetup.log` from the `UPDATE` folder.

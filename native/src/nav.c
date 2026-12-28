@@ -19,7 +19,11 @@
    вперёд. Поэтому до его закрытия окно не показываем.
    Но "$PNB" он шлёт и закрываясь (окно теряет активность): оболочка выходит вперёд, открывает своё
    меню и через миг ещё раз прячет «навигатор» - уже наше окно. Поэтому первые секунды после закрытия
-   СитиГида и после возврата следим, не перекрыто ли окно, и поднимаем его снова (nav_guard). */
+   СитиГида и после возврата следим, не перекрыто ли окно, и поднимаем его снова (nav_guard).
+
+   VestaHome (github.com/TpuPyku/VestaHome) ставится вместо G3NavHMI.exe: мьютекса и UDP нет, окно
+   VestaHome_Wnd тоже «поверх всех». Приподнимает она только то, что запустила сама: СитиГид завершился -
+   выходит вперёд, а про загрузчик не знает. Поэтому держимся наверху сами, а после себя поднимаем и СитиГид. */
 #include "plat.h"
 #include "nav.h"
 
@@ -27,6 +31,8 @@
 #define NAV_TIMER 7
 #define WM_NAVAGAIN (WM_APP + 9)        /* второй экземпляр просит принять навигатор */
 #define NAV_MAGIC 0x43474D55
+#define VH_CLASS L"VestaHome_Wnd"
+#define VH_CAMERA L"VestaHome_Rvc"      /* камера заднего хода: её не перекрывать */
 #define PORT_NAV 7779
 #define PORT_HMI 7780
 
@@ -47,6 +53,9 @@ static int hmi_alive(void)
     if (h) CloseHandle(h);
     return h && e == ERROR_ALREADY_EXISTS;
 }
+static HWND vh_wnd(void) { return FindWindowW(VH_CLASS, 0); }
+static int shell_alive(void) { return hmi_alive() || vh_wnd() != 0; }
+static int cam_on(void) { HWND h = FindWindowW(VH_CAMERA, 0); return h && IsWindowVisible(h); }
 static DWORD pid_of(HWND h) { DWORD p = 0; if (h) GetWindowThreadProcessId(h, &p); return p; }
 static HWND z_top(void)
 {
@@ -63,7 +72,7 @@ static HWND z_top(void)
 static int hmi_screen(void)
 {
     HWND tb, h; RECT t, r; DWORD own, pt, pc, p; int n, below = 0;
-    if (!hmi_alive()) return 0;
+    if (!shell_alive()) return 0;
     tb = FindWindowW(L"HHTaskBar", 0);
     if (!tb || !IsWindowVisible(tb) || !GetWindowRect(tb, &t)) return 1;
     own = pid_of(FindWindowW(UPD_CLASS, 0)); pc = pid_of(FindWindowW(NAV_CLASS, 0)); pt = pid_of(tb);
@@ -83,7 +92,7 @@ static int hmi_screen(void)
 static void log_windows(const WCHAR *when)
 {
     HWND h; RECT r; WCHAR c[40]; int n, k = 0;
-    logw(L"окна (%s), оболочка %s:", when, !hmi_alive() ? L"не запущена" : hmi_screen() ? L"на экране" : L"в фоне, открыта Windows");
+    logw(L"окна (%s), оболочка%s %s:", when, vh_wnd() ? L" VestaHome" : L"", !shell_alive() ? L"не запущена" : hmi_screen() ? L"на экране" : L"в фоне, открыта Windows");
     for (h = z_top(), n = 0; h && n < 400 && k < 8; h = GetWindow(h, GW_HWNDNEXT), n++) {
         if (!IsWindowVisible(h) || !GetWindowRect(h, &r) || r.right <= r.left || r.bottom <= r.top) continue;
         c[0] = 0; GetClassNameW(h, c, 40); k++;
@@ -121,7 +130,7 @@ static void nav_front(HWND w)
     int over;
     if (inside) return;
     inside = 1; mini = pnb = 0;
-    over = hmi_alive();
+    over = shell_alive();
     if (over) {
         /* сначала снять признак: у окна, которое уже «поверх всех», повторная установка может ничего не изменить */
         SetWindowPos(w, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -136,7 +145,7 @@ static void nav_front(HWND w)
 static void nav_guard(int ms)
 {
     DWORD t = GetTickCount() + ms;
-    if (!hmi_alive()) return;
+    if (!shell_alive()) return;
     if (!guard_on || (int)(t - guard_till) > 0) guard_till = t;
     guard_on = 1; SetTimer(nwnd, NAV_TIMER, 200, 0);
 }
@@ -145,6 +154,7 @@ static void nav_guard_tick(void)
     RECT r; POINT p; HWND o; WCHAR c[64];
     if (!guard_on) return;
     if (mini || nav_alive() || (int)(GetTickCount() - guard_till) >= 0) { guard_on = 0; return; }
+    if (vh_wnd() && !IsWindowVisible(nwnd)) { mini = 1; guard_on = 0; return; }     /* MUTE дважды: VestaHome убрала все окна */
     GetWindowRect(nwnd, &r); p.x = r.left + (r.right - r.left) / 3; p.y = (r.top + r.bottom) / 2;   /* середина списка */
     o = WindowFromPoint(p);
     if (o == nwnd) return;
@@ -170,7 +180,7 @@ int nav_begin(int autorun, int back)
     return 0;
 }
 int nav_was(void) { return was; }
-int nav_hold(void) { return was && hmi_alive(); }
+int nav_hold(void) { return was && shell_alive(); }
 
 static void nav_wait(void) { waiting = 1; ticks = regs = tries = 0; SetTimer(nwnd, NAV_TIMER, 200, 0); }
 
@@ -187,6 +197,12 @@ void nav_minimize(HWND w)
 {
     mini = 1; log_windows(L"перед сворачиванием");
     if (!hmi_screen()) { logw(L"свёрнуто"); ShowWindow(w, SW_MINIMIZE); return; }
+    if (!hmi_alive()) {                     /* VestaHome: прячемся, вернёт повторный запуск */
+        HWND v = vh_wnd();
+        topmost = 0; ShowWindow(w, SW_HIDE);
+        if (v) SetForegroundWindow(v);
+        logw(L"свёрнуто: на экране VestaHome"); return;
+    }
     pnb = 1; pnb_at = GetTickCount();
     SetWindowPos(w, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); topmost = 0;
     if (regs) nav_pnb();
@@ -203,12 +219,13 @@ void nav_attach(HWND w)
 
 static void nav_tick(void)
 {
+    if (cam_on()) return;
     ticks++;
     if (!waiting) nav_guard_tick();
     if (waiting) {
         int gone = !nav_alive();
         if (!gone && ticks == 15) log_windows(L"СитиГид ещё не закрылся");
-        if (!gone && ticks == 20 && !autom && hmi_alive()) {
+        if (!gone && ticks == 20 && !autom && shell_alive()) {
             /* не заметил нас - просим сами тем же сообщением, которым он закрывает себя */
             logw(L"навигатор не закрылся сам - прошу его закрыться");
             PostMessageW(FindWindowW(NAV_CLASS, 0), WM_CLOSE, 0, 0);
@@ -221,10 +238,11 @@ static void nav_tick(void)
         app_lang();
         SetWindowTextW(nwnd, NAV_TITLE);
         log_windows(L"после показа");
-        if (!hmi_alive()) KillTimer(nwnd, NAV_TIMER);
-        else nav_guard(9000);
+        if (!shell_alive()) KillTimer(nwnd, NAV_TIMER);
+        else nav_guard(hmi_alive() ? 9000 : 20000);     /* VestaHome выходит вперёд, когда завершится процесс СитиГида, а не окно */
         return;
     }
+    if (!regs && !hmi_alive()) { if (!guard_on) KillTimer(nwnd, NAV_TIMER); return; }      /* VestaHome: представляться некому */
     /* СитиГид уже передал оболочке наше окно, но "$PNF" и "$PNH" идут подряд и могут быть разобраны
        в обратном порядке - повторяем "$PNH" сами, когда он освободит порт (через ~2-3 с) */
     if ((regs >= 2 && !pnb) || tries >= 40 || nav_alive()) { if (!guard_on) KillTimer(nwnd, NAV_TIMER); return; }
@@ -266,6 +284,25 @@ int nav_msg(HWND w, UINT m, WPARAM wp, LPARAM lp, LRESULT *res)
     return 0;
 }
 
+/* VestaHome поднимает только то, что запустила сама. СитиГид запустили мы - нам его и выводить. */
+static void nav_raise(DWORD pid)
+{
+    DWORD t0 = GetTickCount(), seen = 0; int k, n = 0; HWND h, a; POINT p; RECT r; WCHAR c[32];
+    while (GetTickCount() - t0 < 30000 && (!seen || GetTickCount() - seen < 4000)) {
+        Sleep(200);
+        if (cam_on() || !(a = vh_wnd()) || !GetWindowRect(a, &r)) continue;
+        h = FindWindowW(NAV_CLASS, 0);
+        if (h && IsWindowVisible(h)) { if (!seen) seen = GetTickCount(); }
+        else for (k = 0, h = z_top(); h && k < 400; h = GetWindow(h, GW_HWNDNEXT), k++) if (IsWindowVisible(h) && pid_of(h) == pid) break;     /* заставка */
+        if (!h || !IsWindowVisible(h)) continue;
+        p.x = (r.left + r.right) / 2; p.y = (r.top + r.bottom) / 2; a = WindowFromPoint(p); c[0] = 0;
+        if (a) GetClassNameW(a, c, 32);
+        if (wcmp(c, VH_CLASS)) continue;
+        SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE); SetForegroundWindow(h); n++;
+    }
+    logw(seen ? L"СитиГид выведен поверх VestaHome (поднимали %d)" : L"окно СитиГида не появилось (поднимали %d)", n);
+}
+
 void nav_end(const WCHAR *navpath, const WCHAR *mapsdir, int restart)
 {
     WCHAR p[MAX_PATH]; PROCESS_INFORMATION pi; int i;
@@ -289,6 +326,6 @@ void nav_end(const WCHAR *navpath, const WCHAR *mapsdir, int restart)
     if (!p[0]) { wcpy(p, L"\\SDMMC\\CityGuide\\CityGuideCE.exe"); if (!file_exists(p)) p[0] = 0; }
     if (!p[0]) { logw(L"CityGuideCE.exe не найден - не перезапускаю (navigator= в ini)"); return; }
     memset(&pi, 0, sizeof pi);
-    if (CreateProcessW(p, 0, 0, 0, FALSE, 0, 0, 0, si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); logw(L"запущен навигатор %s", p); }
+    if (CreateProcessW(p, 0, 0, 0, FALSE, 0, 0, 0, si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); logw(L"запущен навигатор %s", p); if (vh_wnd() && !hmi_alive()) nav_raise(pi.dwProcessId); }
     else logw(L"не удалось запустить %s (ошибка %u)", p, (unsigned)GetLastError());
 }

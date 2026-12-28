@@ -23,6 +23,9 @@
 #define SETUP_CLASS L"CGSETUP"
 #define NAV_CLASS L"CITYGUIDE_CLASS_WND"
 #define STOCK_UPD L"\\ResidentFlash\\CityGuide\\updater.exe"
+/* Номер установщика - свой. Номер загрузчика (APP_VER в plat.h) поднимаем, только когда меняется сам загрузчик:
+   иначе всем предложится обновление, в котором ничего нового. */
+#define SETUP_VER L"2.9.6"
 #define LANGPACK L"LangPack800x480.rsr"
 #define LOADER L"CGMapUpdater.exe"
 #define ID_B0 200
@@ -216,6 +219,40 @@ static int find(const Text *x, const WCHAR *s, int from)
     int i; for (i = from; i < x->n; i++) if (x->t[i] == s[0] && at(x->t + i, s)) return i;
     return -1;
 }
+/* место k внутри <!-- ... --> (в том числе многострочного) */
+static int in_comment(const Text *x, int k)
+{
+    for (; k >= 0; k--) { if (at(x->t + k, L"-->")) return 0; if (at(x->t + k, L"<!--")) return 1; }
+    return 0;
+}
+/* начало ближайшего выше тега tag; -1 - нет */
+static int above(const Text *x, int k, const WCHAR *tag) { for (; k >= 0; k--) if (at(x->t + k, tag) && !in_comment(x, k)) return k; return -1; }
+/* пункт вынесен плиткой в меню «Разное» (так сделано в чужих сборках) */
+static int in_other(const Text *x, const WCHAR *name)
+{
+    int k, m;
+    for (k = find(x, name, 0); k >= 0; k = find(x, name, k + 1)) {
+        if (k < 6 || !at(x->t + k - 6, L"<item ") || in_comment(x, k)) continue;
+        m = above(x, k, L"<menu name=\"");
+        if (m >= 0 && at(x->t + m, L"<menu name=\"other\"")) return 1;
+    }
+    return 0;
+}
+#define ITEM L"    <subseting name=\"cg_update\" info=\"@cg_update_info\" layout=\"Action_info\"/>\r\n"
+#define MAPSET L"<setting name=\"settings_map\""
+/* Место для пункта - раздел «Карты», после первого пункта. -1 - такого раздела нет. */
+static int menu_place(const Text *x)
+{
+    int k, e, i;
+    for (k = find(x, MAPSET, 0); k >= 0 && in_comment(x, k); k = find(x, MAPSET, k + 1)) ;
+    if (k < 0 || (e = find(x, L"</setting>", k)) < 0) return -1;
+    for (i = find(x, L"<subseting ", k); i >= 0 && i < e; i = find(x, L"<subseting ", i + 1)) {
+        if (in_comment(x, i)) continue;
+        while (i < e && x->t[i] != '\n') i++;
+        return i < e && !in_comment(x, i) ? i + 1 : -1;
+    }
+    return -1;
+}
 /* пункт меню name (вида name="cg_update") в general.xml. show: 1 - открыть, 0 - спрятать, -1 - только посмотреть.
    Возвращает: 1 - виден, 0 - закомментирован (до правки), -1 - пункта нет или он записан незнакомо. */
 static int menu_at(Text *x, int k, int show, int *changed)      /* k - место name="..." */
@@ -238,6 +275,7 @@ static int menu_at(Text *x, int k, int show, int *changed)      /* k - мест�
         if (show == 1) { splice(x, e + 2, z + 3, L""); splice(x, q - 4, s, L""); *changed = 1; }
         return 0;
     }
+    if (in_comment(x, s)) return -1;                            /* внутри большого закомментированного куска */
     if (show == 0) { splice(x, e, e + 2, L"/-->"); splice(x, s, s + 1, L"<!--"); *changed = 1; }
     return 1;
 }
@@ -253,10 +291,50 @@ static int menu_item(Text *x, const WCHAR *name, int show, int *changed)
     }
     return hid < 0 ? -1 : menu_at(x, hid, show, changed);
 }
+static int in_set(const Text *x, int k, const WCHAR *set) { int i = above(x, k, L"<setting "); return i >= 0 && at(x->t + i, set); }
+static int g_inmaps;            /* cg_update стоит (или встанет) в разделе «Карты»: 1 - раздел в «Настройках», 2 - плитка в «Разном» */
+/* Наш пункт cg_update. Заводской спрятан в общем списке «Настройки» (settings1), а искать его естественнее в «Картах»: туда и
+   вписываем строку, заводскую не трогаем. Открытый прежним установщиком в общем списке - прячем и переносим.
+   Если чужая сборка держит пункт где-то ещё, там его и оставляем. show - как у menu_item.
+   Возвращает, что было: 1 - виден, 2 - виден в общем списке, пора перенести, 0 - скрыт или его нет, но вписать есть куда, -1 - некуда. */
+static int menu_cg(Text *x, int show, int *changed)
+{
+    int k, vis = -1, hid = -1, pl = menu_place(x), res;
+    for (k = find(x, L"name=\"cg_update\"", 0); k >= 0; k = find(x, L"name=\"cg_update\"", k + 1)) {
+        int st = menu_at(x, k, -1, 0);
+        if (st == 1 && vis < 0) vis = k;
+        if (!st && hid < 0) hid = k;
+    }
+    k = vis >= 0 ? vis : hid;
+    if (k < 0 && pl < 0) return -1;
+    if (pl >= 0 && (k < 0 || in_set(x, k, L"<setting name=\"settings1\""))) {      /* место - в «Картах» */
+        g_inmaps = 1; res = vis >= 0 ? 2 : 0;
+        if (vis >= 0 && show >= 0) menu_at(x, vis, 0, changed);
+        if (show == 1) { pl = menu_place(x); splice(x, pl, pl, ITEM); *changed = 1; }
+    } else {
+        g_inmaps = in_set(x, k, MAPSET); res = vis >= 0;
+        if (show == 0 && vis >= 0) {
+            int s = vis; while (s > 0 && x->t[s - 1] != '\n') s--;
+            if (g_inmaps && at(x->t + s, ITEM)) { splice(x, s, s + wlen(ITEM), L""); *changed = 1; }        /* вписан нами - убираем строку целиком */
+            else menu_at(x, vis, 0, changed);
+        }
+        if (show == 1 && vis < 0) menu_at(x, hid, 1, changed);
+    }
+    if (g_inmaps && in_other(x, L"name=\"settings_map\"")) g_inmaps = 2;
+    return res;
+}
 static void label(Text *x, const WCHAR *key, const WCHAR *val, int *changed)
 {
     int i = find(x, key, 0), e;
-    if (i < 0) return;
+    if (i < 0) {                                                /* надписи нет: вписать строкой ниже «Карт» */
+        WCHAR t[160];
+        i = find(x, L"<string name=\"settings_map\" ", 0);
+        if (i < 0 || in_comment(x, i)) return;
+        while (i < x->n && x->t[i] != '\n') i++;
+        if (i >= x->n) return;
+        wfmt(t, 160, L"      <string %s%s\"/>\r\n", key, val);
+        splice(x, i + 1, i + 1, t); *changed = 1; return;
+    }
     i += wlen(key);
     for (e = i; e < x->n && x->t[e] != '"'; e++) if (x->t[e] == '\n') return;
     if (e - i == wlen(val) && at(x->t + i, val)) return;
@@ -287,11 +365,14 @@ static u8 *deflate_raw(const u8 *b, u32 n, u32 *out)            /* поток zl
 #define NEXTRA 3
 static const WCHAR *const g_extra[NEXTRA] = { L"name=\"subset_quality\"", L"name=\"screenshot\"", L"name=\"settings_tracks\"" };
 static int g_xst[NEXTRA];
+/* Значок пункта - day_2x/cg_update.bmp и _mask. В чужой сборке его может не быть: тогда кладём под этим именем копию
+   значка «скачать карты» из того же архива. */
+static const char *const g_ico[2][2] = { { "day_2x/downloadmaps.bmp", "day_2x/cg_update.bmp" }, { "day_2x/downloadmaps_mask.bmp", "day_2x/cg_update_mask.bmp" } };
 /* show: 1 - открыть пункты, 0 - спрятать cg_update, -1 - только проверить. Состояние cg_update (как у menu_item) в *state.
    Возвращает 1 - *out новый файл, 0 - менять нечего, -1 - ошибка (g_why). */
 static int menu_patch(const u8 *b, u32 n, int show, int *state, u8 **out, u32 *outn)
 {
-    Patch pt[4]; int np = 0, i, j, res = -1; u32 e, cnt, cd, cdsz, p, k, total = 0, pos, w; u8 *o = 0, *raw = 0;
+    Patch pt[4]; int np = 0, i, j, res = -1; u32 e, cnt, cd, cdsz, p, k, total = 0, pos, w, ico[2] = { 0, 0 }, add = 0, end; int have = 0; u8 *o = 0, *raw = 0;
     SYSTEMTIME st; u32 now;
     const WCHAR *bad = T(L"меню СитиГида незнакомого вида", L"unknown layout of the CityGuide menu", L"unbekannter Aufbau des CityGuide-Menüs");
     *state = -1; g_why[0] = 0;
@@ -306,6 +387,10 @@ static int menu_patch(const u8 *b, u32 n, int show, int *state, u8 **out, u32 *o
         if (p + 46 > e || rd32(b + p) != 0x02014B50u) goto fail;
         nl = rd16(b + p + 28); k = p + 46 + nl + rd16(b + p + 30) + rd16(b + p + 32);
         if (k > e) goto fail;
+        for (j = 0; j < 2; j++) {
+            if (nl == strlen(g_ico[j][0]) && !memcmp(b + p + 46, g_ico[j][0], nl)) ico[j] = p;
+            if (nl == strlen(g_ico[j][1]) && !memcmp(b + p + 46, g_ico[j][1], nl)) have = 1;
+        }
         for (j = 0; j < 4; j++) if (nl == strlen(g_ent[j].entry) && !memcmp(b + p + 46, g_ent[j].entry, nl)) break;
         if (j == 4 || np == 4 || (j && show != 1)) continue;
         lo = rd32(b + p + 42); csz = rd32(b + p + 20); usz = rd32(b + p + 24); m = rd16(b + p + 10);
@@ -323,7 +408,11 @@ static int menu_patch(const u8 *b, u32 n, int show, int *state, u8 **out, u32 *o
         if (!x.t) goto fail;
         for (un = 2; un + 1 < usz; un += 2) x.t[x.n++] = (WCHAR)rd16(raw + un);
         x.t[x.n] = 0; free(raw); raw = 0;
-        if (!j) { *state = menu_item(&x, L"name=\"cg_update\"", show, &ch); int q; for (q = 0; q < NEXTRA; q++) g_xst[q] = menu_item(&x, g_extra[q], show == 1 ? 1 : -1, &ch); }
+        if (!j) {
+            int q;
+            *state = menu_cg(&x, show, &ch);
+            for (q = 0; q < NEXTRA; q++) g_xst[q] = in_other(&x, g_extra[q]) ? 1 : menu_item(&x, g_extra[q], show == 1 ? 1 : -1, &ch);      /* уже плиткой в «Разном» - второй раз не открываем */
+        }
         else { label(&x, L_NAME, g_ent[j].name, &ch); label(&x, L_INFO, g_ent[j].info, &ch); }
         if (ch) {
             Patch *q = &pt[np]; raw = text_bytes(&x, &un); free(x.t);
@@ -340,6 +429,13 @@ static int menu_patch(const u8 *b, u32 n, int show, int *state, u8 **out, u32 *o
     if (*state < 0) goto fail;
     if (!np) { res = 0; goto done; }
     for (i = 1; i < np; i++) for (j = i; j > 0 && pt[j].lo < pt[j - 1].lo; j--) { Patch t = pt[j]; pt[j] = pt[j - 1]; pt[j - 1] = t; }
+    if (show == 1 && !have && ico[0] && ico[1] && cnt < 65000) for (add = 1, i = 0; i < 2; i++) {
+        u32 lo = rd32(b + ico[i] + 42), csz = rd32(b + ico[i] + 20), off;
+        if (lo > cd || cd - lo < 30 || rd32(b + lo) != 0x04034B50u || rd16(b + ico[i] + 8) & 1) { add = 0; break; }
+        off = lo + 30 + rd16(b + lo + 26) + rd16(b + lo + 28);
+        if (off > cd || csz > cd - off) { add = 0; break; }
+        total += csz + 256;
+    }
     o = (u8 *)malloc(n + total);
     if (!o) goto fail;
     for (pos = 0, w = 0, i = 0; i < np; i++) {
@@ -349,6 +445,12 @@ static int menu_patch(const u8 *b, u32 n, int show, int *state, u8 **out, u32 *o
         memcpy(o + w, q->data, q->newc); w += q->newc; pos = q->dataoff + q->oldc;
     }
     memcpy(o + w, b + pos, cd - pos); w += cd - pos;
+    if (add) for (i = 0; i < 2; i++) {                          /* сами значки: сразу за последней записью */
+        const u8 *c = b + ico[i]; u32 lo = rd32(c + 42), csz = rd32(c + 20), nl = (u32)strlen(g_ico[i][1]); u8 *h = o + w;
+        memcpy(h, b + lo, 30); wr16(h + 6, rd16(c + 8) & ~8u); wr16(h + 8, rd16(c + 10)); memcpy(h + 10, c + 12, 16); wr16(h + 26, nl); wr16(h + 28, 0);
+        memcpy(h + 30, g_ico[i][1], nl); memcpy(h + 30 + nl, b + lo + 30 + rd16(b + lo + 26) + rd16(b + lo + 28), csz);
+        ico[i] |= 0x80000000u; add = i ? add : w; if (i) k = w; w += 30 + nl + csz;
+    }
     memcpy(o + w, b + cd, n - cd);                              /* оглавление и конец */
     for (p = w, i = 0; i < (int)cnt; i++, p += 46 + rd16(o + p + 28) + rd16(o + p + 30) + rd16(o + p + 32)) {
         u32 lo = rd32(o + p + 42), d = 0;
@@ -363,10 +465,23 @@ static int menu_patch(const u8 *b, u32 n, int show, int *state, u8 **out, u32 *o
         }
         wr32(o + p + 42, lo + d);
     }
+    end = n - cd;
+    if (add) {                                                  /* и строки о них в конец оглавления */
+        u32 sz = 0, at0 = w + cdsz, len[2];
+        for (i = 0; i < 2; i++) sz += len[i] = 46 + (u32)strlen(g_ico[i][1]);
+        memmove(o + at0 + sz, o + at0, n - cd - cdsz);
+        for (i = 0; i < 2; i++) {
+            u8 *h = o + at0; memcpy(h, b + (ico[i] & 0x7FFFFFFFu), 46); wr16(h + 8, rd16(h + 8) & ~8u); wr16(h + 28, len[i] - 46); wr32(h + 30, 0); wr32(h + 42, i ? k : add);
+            memcpy(h + 46, g_ico[i][1], len[i] - 46); at0 += len[i];
+        }
+        end += sz; e += sz;
+        wr16(o + w + (e - cd) + 8, cnt + 2); wr16(o + w + (e - cd) + 10, cnt + 2); wr32(o + w + (e - cd) + 12, cdsz + sz);
+        logw(L"значок пункта добавлен");
+    }
     wr32(o + w + (e - cd) + 16, w);
     for (i = 0; i < np; i++) for (p = w, j = 0; j < (int)cnt; j++, p += 46 + rd16(o + p + 28) + rd16(o + p + 30) + rd16(o + p + 32))
         if ((int)(p - w) == pt[i].ci) { wr32(o + rd32(o + p + 42) + 10, rd32(o + p + 12)); break; }     /* та же дата и у самой записи */
-    *outn = w + (n - cd); *out = o; o = 0; res = 1;
+    *outn = w + end; *out = o; o = 0; res = 1;
     goto done;
 fail:
     if (!g_why[0]) wcpy(g_why, bad);
@@ -379,8 +494,12 @@ done:
 
 /* ---------------------------------------------------------------- состояние и действия */
 static u32 s_newer;             /* загрузчик на магнитоле обновился сам и новее, чем на карте: сборка, иначе 0 */
-static int s_exe, s_same, s_path, s_menu, s_extra;              /* загрузчик есть; он тот же; путь прописан; пункт виден; остальные пункты открыты */
-#define ALL_SET (s_same && s_path && s_menu && s_extra)
+static int s_exe, s_same, s_path, s_menu, s_extra;              /* загрузчик есть; он тот же; путь прописан; пункт виден на своём месте; остальные пункты открыты */
+static int s_move;              /* пункт виден, но в общем списке «Настройки»: его открыл прежний установщик */
+static int x_sup;               /* СитиГид умеет UpdaterPath=. Если нет, только копируем загрузчик: запускать его придётся вручную */
+static int s_nomenu;            /* пункта cg_update в языковом пакете нет совсем (чужая сборка), пакет незнакомый или его нет */
+#define HAND (!x_sup || s_nomenu)       /* из меню загрузчик не открыть: только скопировать, запускать вручную */
+#define ALL_SET (s_same && (HAND || (s_path && s_menu && s_extra)))
 
 static void lang_get(void)
 {
@@ -410,7 +529,7 @@ static void lang_get(void)
 #define MARK_AT 0x527f58u               /* последняя цифра FileVersion, UTF-16 */
 #define NAV_VER2 L"7.9.7.241"
 #define RAM_MIN 300                     /* МБ: у Весты 399, у Калины 128 */
-static int x_sup, x_known, x_big, x_ram;        /* есть UpdaterPath=; это та самая версия; кэш увеличен; памяти, МБ */
+static int x_known, x_big, x_ram;               /* это та самая версия; кэш увеличен; памяти, МБ */
 static int x_st;                                /* патч: 0 - нет, 1 - прежний, без номера, 2 - полный */
 static WCHAR x_ver[40];
 #define CAN_CACHE (x_known && (x_big || x_ram >= RAM_MIN))
@@ -531,9 +650,9 @@ static void look(void)
     if (text_load(&x, p)) { ini_get(&x, L"UpdaterPath=", v, MAX_PATH); s_path = !wicmp(v, g_target); free(x.t); }
     path_join(p, g_cg, LANGPACK);
     if ((b = load(p, &n, 0x4000000)) != 0) { menu_patch(b, n, -1, &st, 0, 0); free(b); }
-    s_menu = st == 1; s_extra = g_xst[0] && g_xst[1] && g_xst[2];
+    s_menu = st == 1; s_move = st == 2; s_nomenu = st < 0; s_extra = g_xst[0] && g_xst[1] && g_xst[2];
     logw(L"состояние: загрузчик %s, путь %s, пункт меню %s, детализация/снимок/треки: %d %d %d (1 - открыт, 0 - скрыт, -1 - нет)", !s_exe ? L"не установлен" : s_same ? L"тот же" : L"другой",
-         s_path ? L"прописан" : L"не прописан", st == 1 ? L"виден" : st == 0 ? L"скрыт" : L"не найден", g_xst[0], g_xst[1], g_xst[2]);
+         s_path ? L"прописан" : L"не прописан", st == 1 ? L"виден" : st == 2 ? L"виден в общем списке" : st == 0 ? L"скрыт" : L"не найден", g_xst[0], g_xst[1], g_xst[2]);
 }
 static int do_ini(int install)
 {
@@ -581,28 +700,54 @@ static int exe_ok(const u8 *b, u32 n)
     for (i = 0; i < rd16(b + pe + 6); i++, s += 40) { if (s + 40 > n) return 0; if (rd32(b + s + 16) && rd32(b + s + 20) + rd32(b + s + 16) > end) end = rd32(b + s + 20) + rd32(b + s + 16); }
     return end <= n;
 }
+/* Загрузчик, пункт меню и патч не зависят друг от друга: не вышло одно - остальное всё равно делаем.
+   Единственная связь: меню не должно вести в никуда, поэтому без загрузчика пункт не открываем и не удаляем загрузчик, пока пункт виден. */
+static int r_ldr, r_menu, r_patch;                              /* 1 - сделано или не требовалось, 0 - не вышло */
+static WCHAR w_ldr[300], w_menu[300], w_patch[300];             /* почему не вышло */
+static int room(int mb)
+{
+    ULARGE_INTEGER fr, a, c;
+    if (!GetDiskFreeSpaceExW(g_cg, &fr, &a, &c) || fr.QuadPart >= (u32)mb * 1000000u) return 1;
+    wfmt(g_why, 300, T(L"в памяти ММС мало места, нужно %d МБ", L"not enough free memory on the head unit, %d MB needed", L"zu wenig freier Speicher auf dem Gerät, %d MB nötig"), mb);
+    return 0;
+}
+static int step(int ok, WCHAR *w, const WCHAR *name)
+{
+    w[0] = 0;
+    if (!ok) { wcpy(w, g_why); logw(L"НЕ ВЫШЛО: %s: %s", name, w); }
+    g_why[0] = 0;
+    return ok;
+}
 static int do_install(void)
 {
-    u32 n; u8 *b; int ok; ULARGE_INTEGER fr, a, c; const int mb = CACHE_DIRTY ? 21 : 9;     /* СитиГид с копией - ещё 11 МБ */
-    logw(L"--- установка");
+    u32 n; u8 *b; int ok;
+    logw(L"--- установка"); g_why[0] = 0;
     b = load(g_src, &n, 0x4000000);
-    if (!b || !exe_ok(b, n)) { free(b); wcpy(g_why, T(L"файл UPDATE\\CGMapUpdater.exe на карте повреждён или его нет", L"the file UPDATE\\CGMapUpdater.exe on the card is missing or damaged", L"die Datei UPDATE\\CGMapUpdater.exe auf der Karte fehlt oder ist beschädigt")); logw(L"ОШИБКА: %s", g_why); return 0; }
-    if (GetDiskFreeSpaceExW(g_cg, &fr, &a, &c) && fr.QuadPart < (u32)mb * 1000000u) { free(b); wfmt(g_why, 300, T(L"в памяти ММС мало места, нужно %d МБ", L"not enough free memory on the head unit, %d MB needed", L"zu wenig freier Speicher im Gerät, %d MB nötig"), mb); logw(L"ОШИБКА: %s", g_why); return 0; }
-    ok = s_newer || file_is(g_target, b, n) || replace_file(g_target, b, n);
+    ok = b && exe_ok(b, n);
+    if (!ok) wcpy(g_why, T(L"файл UPDATE\\CGMapUpdater.exe на карте повреждён или его нет", L"the file UPDATE\\CGMapUpdater.exe on the card is missing or damaged", L"die Datei UPDATE\\CGMapUpdater.exe auf der Karte fehlt oder ist beschädigt"));
+    ok = ok && (s_newer || file_is(g_target, b, n) || (room(9) && replace_file(g_target, b, n)));
     free(b);
-    /* пункт меню - последним: он не должен вести в никуда */
-    ok = ok && do_ini(1) && do_menu(1);
-    if (ok) { look(); ok = ALL_SET; if (!ok) wcpy(g_why, T(L"проверка после установки не прошла", L"the check after installing failed", L"Prüfung nach der Installation fehlgeschlagen")); }
-    if (ok && CACHE_DIRTY) ok = do_cache(g_want);       /* последним: загрузчик уже работает, даже если тут не вышло */
+    r_ldr = step(ok, w_ldr, L"загрузчик");
+    r_menu = 1; w_menu[0] = 0;
+    if (!HAND) r_menu = r_ldr && step(do_ini(1) && do_menu(1), w_menu, L"меню");       /* пункт - после загрузчика и пути */
+    r_patch = 1; w_patch[0] = 0;
+    if (CACHE_DIRTY) r_patch = step((!g_want || room(12)) && do_cache(g_want), w_patch, L"патч");
+    look();
+    if (r_ldr && r_menu && !ALL_SET) { wcpy(g_why, T(L"проверка после установки не прошла", L"the check after installing failed", L"Prüfung nach der Installation fehlgeschlagen")); r_ldr = s_same; if (r_ldr) r_menu = step(0, w_menu, L"меню"); else step(0, w_ldr, L"загрузчик"); }
+    ok = r_ldr && r_menu && r_patch;
     logw(L"установка: %s", ok ? L"готово" : L"НЕ УДАЛАСЬ");
     return ok;
 }
 static int do_remove(void)
 {
-    int ok;
-    logw(L"--- удаление");
-    ok = do_menu(0) && do_ini(0) && do_cache(0);
-    if (ok && file_exists(g_target) && !DeleteFileW(g_target)) { why(T(L"не удалось удалить", L"could not delete", L"Löschen fehlgeschlagen"), g_target); ok = 0; }
+    int ok, menu;
+    logw(L"--- удаление"); g_why[0] = 0;
+    menu = step((!s_menu && !s_move) || do_menu(0), w_menu, L"меню");
+    ok = step(!s_path || do_ini(0), w_ldr, L"путь");
+    r_patch = step(do_cache(0), w_patch, L"патч");
+    if (menu && file_exists(g_target) && !DeleteFileW(g_target)) { why(T(L"не удалось удалить", L"could not delete", L"Löschen fehlgeschlagen"), g_target); ok = step(0, w_ldr, L"загрузчик"); }
+    wcpy(g_why, !menu ? w_menu : !ok ? w_ldr : w_patch);
+    ok = ok && menu && r_patch;
     logw(L"удаление: %s", ok ? L"готово" : L"НЕ УДАЛОСЬ");
     return ok;
 }
@@ -846,14 +991,46 @@ static void maps_run(int a)
          T(L"Первый запуск СитиГида будет дольше обычного: он заново просмотрит карты.", L"The first start of CityGuide will take longer: it will scan the maps again.", L"Der erste Start von CityGuide dauert länger: Es liest die Karten neu ein."), a == A_BACK ? L"" : maps_next());
     screen(T(L"Готово", L"Done", L"Fertig"), 0, A_EXIT, A_START, 0);
 }
+static const WCHAR *where(void)
+{
+    return g_inmaps == 2 ? T(L"Меню → Разное → Карты → «Обновить карты»", L"section \"Maps\" of the CityGuide menu, item \"Update maps\"", L"im CityGuide-Menü unter \"Karten\" der Punkt \"Karten laden\"")
+         : g_inmaps ? T(L"Меню → Разное → Настройки → Карты → «Обновить карты»", L"section \"Maps\" of the CityGuide settings, item \"Update maps\"", L"in den CityGuide-Einstellungen unter \"Karten\" der Punkt \"Karten laden\"")
+         : T(L"Меню → Разное → Настройки → пролистать вниз → «Обновить карты»", L"in the CityGuide settings list, scroll down to \"Update maps\"", L"in den CityGuide-Einstellungen nach unten blättern bis \"Karten laden\"");
+}
+/* Из меню загрузчик не открыть (HAND): чем и откуда его запускать */
+static void by_hand(void)
+{
+    WCHAR t[700];
+    wfmt(t, 700, T(L"Запускать загрузчик придётся вручную, через инженерное меню: закройте СитиГид, выйдите на рабочий стол Windows и откройте в проводнике файл\n%s", L"You will have to start the downloader by hand, through the engineering menu: close CityGuide, go to the Windows desktop and open this file in the file explorer:\n%s", L"Sie müssen den Downloader von Hand über das Engineering-Menü starten: CityGuide beenden, zum Windows-Desktop wechseln und im Datei-Explorer diese Datei öffnen:\n%s"), g_target);
+    wcat(g_body, t);
+}
+static void scr_copy(void)
+{
+    if (ALL_SET && x_sup) {
+        wfmt(g_body, 1400, T(L"Загрузчик карт %s уже скопирован. В меню этой сборки СитиГида пункта «Обновить карты» нет.\n\n", L"The map downloader %s is already copied. The menu of this CityGuide build has no \"Update maps\" item.\n\n", L"Der Karten-Downloader %s ist bereits kopiert. Das Menü dieser CityGuide-Variante hat keinen Punkt \"Karten laden\".\n\n"), inst_ver());
+    } else if (ALL_SET) {
+        wfmt(g_body, 1400, T(L"Загрузчик карт %s уже скопирован. Из меню СитиГида (%s) он не открывается: в этой версии нет запуска обновления.\n\n", L"The map downloader %s is already copied. It does not open from the menu of CityGuide (%s): this version cannot start an update.\n\n", L"Der Karten-Downloader %s ist bereits kopiert. Aus dem Menü von CityGuide (%s) lässt er sich nicht öffnen: Diese Version kann keine Aktualisierung starten.\n\n"), inst_ver(), x_ver[0] ? x_ver : L"?");
+    }
+    if (ALL_SET) {
+        by_hand(); screen(T(L"Загрузчик уже скопирован", L"The downloader is already copied", L"Downloader bereits kopiert"), 0, A_EXIT, A_REMOVE, MAPS_BTN);
+        if (!g_hand) { g_count = AUTO_S; g_tick = GetTickCount(); btn_text(0); }
+        return;
+    }
+    if (x_sup) wcpy(g_body, T(L"В меню этой сборки СитиГида нет пункта «Обновить карты». Загрузчик можно только скопировать в папку СитиГида.\n\n", L"The menu of this CityGuide build has no \"Update maps\" item. The downloader can only be copied to the CityGuide folder.\n\n", L"Das Menü dieser CityGuide-Variante hat keinen Punkt \"Karten laden\". Der Downloader kann nur in den CityGuide-Ordner kopiert werden.\n\n"));
+    else wfmt(g_body, 1400, T(L"В этой версии СитиГида (%s) нет запуска обновления, поэтому пункта «Обновить карты» в меню не будет. Загрузчик можно только скопировать в папку СитиГида.\n\n", L"This version of CityGuide (%s) cannot start an update, so there will be no \"Update maps\" item in its menu. The downloader can only be copied to the CityGuide folder.\n\n", L"Diese CityGuide-Version (%s) kann keine Aktualisierung starten, daher gibt es keinen Menüpunkt \"Karten laden\". Der Downloader kann nur in den CityGuide-Ordner kopiert werden.\n\n"), x_ver[0] ? x_ver : L"?");
+    by_hand(); screen(T(L"Загрузчик не откроется из меню СитиГида", L"The downloader must be started by hand", L"Downloader nicht über das CityGuide-Menü startbar"), 1, A_INSTALL, A_EXIT, s_exe ? A_REMOVE : 0);
+}
 static void scr_start(void)
 {
     look(); maps_look();
     g_want = CAN_CACHE && !ALL_SET ? 1 : x_big;         /* при установке патч предлагаем сразу; когда всё стоит - показываем, как есть */
+    if (HAND && !(ALL_SET && x_st == 1)) { scr_copy(); if (x_sup) chk_show(); return; }
     if (!s_exe && !s_path) {
-        wfmt(g_body, 1400, T(L"Программа скачивает карты России и других стран и базу камер через Wi-Fi прямо на ММС.\n\nОна добавится в меню СитиГида: Меню → Разное → Настройки → «Обновить карты». Ещё откроются скрытые пункты «Детализация карты», «Снимок экрана» и «Треки». Ваши карты, маршруты и настройки не изменятся.",
-                             L"The program downloads maps of Russia and 32 other countries and the speed camera database over Wi-Fi right on the head unit.\n\nIt will be added to the CityGuide menu as \"Update maps\", in the settings list. The hidden items \"Detalisation level\", \"Screenshot\" and \"Tracks\" will be opened too. Your maps, routes and settings will not change.",
-                             L"Das Programm lädt Karten von Russland und 32 weiteren Ländern sowie die Blitzerdatenbank per WLAN direkt auf das Gerät.\n\nEs erscheint im CityGuide-Menü in den Einstellungen als \"Karten laden\". Auch die versteckten Punkte \"Detaillierte Karte\", \"Bildschirmabzug\" und \"Tracks\" werden freigeschaltet. Ihre Karten, Routen und Einstellungen bleiben unverändert."));
+        wfmt(g_body, 1400, T(L"Программа скачивает карты России и других стран и базу камер через Wi-Fi прямо на ММС.\n\nОна добавится в меню СитиГида: %s.%s Ваши карты, маршруты и настройки не изменятся.",
+                             L"The program downloads maps of Russia and 32 other countries and the speed camera database over Wi-Fi right on the head unit.\n\nWhere it will appear: %s.%s Your maps, routes and settings will not change.",
+                             L"Das Programm lädt Karten von Russland und 32 weiteren Ländern sowie die Blitzerdatenbank per WLAN direkt auf das Gerät.\n\nSo finden Sie es später: %s.%s Ihre Karten, Routen und Einstellungen bleiben unverändert."),
+             g_inmaps ? where() : T(L"Меню → Разное → Настройки → «Обновить карты»", L"\"Update maps\" in the CityGuide settings list", L"\"Karten laden\" in den CityGuide-Einstellungen"),
+             s_extra ? L"" : T(L" Ещё откроются скрытые пункты «Детализация карты», «Снимок экрана» и «Треки».", L" The hidden items \"Detalisation level\", \"Screenshot\" and \"Tracks\" will be opened too.", L" Auch die versteckten Punkte \"Detaillierte Karte\", \"Bildschirmabzug\" und \"Tracks\" werden freigeschaltet."));
         screen(T(L"Установить загрузчик карт?", L"Install the map downloader?", L"Karten-Downloader installieren?"), 0, A_INSTALL, A_EXIT, 0);
     } else if (ALL_SET && x_st == 1) {                   /* патч от установщика 2.9-2.9.4: осталось сменить номер */
         g_want = 1;
@@ -869,7 +1046,8 @@ static void scr_start(void)
         screen(T(L"Уже установлено", L"Already installed", L"Bereits installiert"), 0, A_EXIT, A_REMOVE, MAPS_BTN);
         if (!g_hand) { g_count = AUTO_S; g_tick = GetTickCount(); btn_text(0); }
     } else {
-        wfmt(g_body, 1400, s_exe && !s_same ? T(L"На ММС стоит другая версия загрузчика карт, на карте - %s.\n\nНастройки загрузчика и отмеченные карты сохранятся.", L"The head unit has a different version of the map downloader; the card has %s.\n\nThe downloader settings and selected maps will be kept.", L"Auf dem Gerät ist eine andere Version des Karten-Downloaders, auf der Karte ist %s.\n\nEinstellungen und markierte Karten bleiben erhalten.")
+        if (s_same && s_move && s_path) wfmt(g_body, 1400, T(L"Загрузчик карт %s установлен. Пункт «Обновить карты» переедет из общего списка настроек в раздел «Карты»:\n%s.", L"The map downloader %s is installed. The item \"Update maps\" will move from the general settings list to the \"Maps\" section:\n%s.", L"Der Karten-Downloader %s ist installiert. Der Punkt \"Karten laden\" zieht aus der allgemeinen Liste in den Abschnitt \"Karten\" um:\n%s."), inst_ver(), where());
+        else wfmt(g_body, 1400, s_exe && !s_same ? T(L"На ММС стоит другая версия загрузчика карт, на карте - %s.\n\nНастройки загрузчика и отмеченные карты сохранятся.", L"The head unit has a different version of the map downloader; the card has %s.\n\nThe downloader settings and selected maps will be kept.", L"Auf dem Gerät ist eine andere Version des Karten-Downloaders, auf der Karte ist %s.\n\nEinstellungen und markierte Karten bleiben erhalten.")
                                              : T(L"Загрузчик карт установлен не полностью: например, СитиГид обновили и пункт меню пропал. Версия на карте - %s.\n\nНастройки загрузчика и отмеченные карты сохранятся.", L"The map downloader is only partly installed: for example, CityGuide was updated and the menu item is gone. Version on the card: %s.\n\nThe downloader settings and selected maps will be kept.", L"Der Karten-Downloader ist nur teilweise installiert, z. B. weil CityGuide aktualisiert wurde. Version auf der Karte: %s.\n\nEinstellungen und markierte Karten bleiben erhalten."), APP_VER);
         screen(T(L"Обновить загрузчик карт?", L"Update the map downloader?", L"Karten-Downloader aktualisieren?"), 0, A_INSTALL, A_REMOVE, A_EXIT);
     }
@@ -884,7 +1062,7 @@ static void chk_tap(void)
 }
 static void run_action(int a)
 {
-    int ok, was = x_big, only = ALL_SET && CACHE_DIRTY;
+    int ok, was = x_big, only = ALL_SET && CACHE_DIRTY, hand = HAND;
     g_count = 0;
     if (a == A_EXIT) { PostMessageW(g_wnd, WM_CLOSE, 0, 0); return; }
     if (a == A_MAPS) { scr_maps(); return; }
@@ -895,12 +1073,27 @@ static void run_action(int a)
     wcpy(g_body, T(L"Это займёт несколько секунд. Не вынимайте SD-карту и не выключайте зажигание.", L"This takes a few seconds. Do not remove the SD card or switch off the ignition.", L"Das dauert einige Sekunden. SD-Karte nicht entfernen und Zündung nicht ausschalten."));
     screen(a == A_INSTALL ? T(L"Устанавливаю…", L"Installing…", L"Wird installiert…") : T(L"Удаляю…", L"Removing…", L"Wird entfernt…"), 0, 0, 0, 0);
     ok = a == A_INSTALL ? do_install() : do_remove();
+    if (!ok && a == A_INSTALL) {                                /* по строке на каждую часть: что вышло, что нет и почему */
+        static const WCHAR *const no[3] = { L"не вышло", L"failed", L"fehlgeschlagen" }; const WCHAR *yes = T(L"готово", L"done", L"fertig");
+        WCHAR t[420];
+        g_body[0] = 0;
+        if (r_ldr) wfmt(t, 420, L"%s: %s.\n", T(L"Загрузчик карт", L"Map downloader", L"Karten-Downloader"), yes); else wfmt(t, 420, L"%s: %s, %s.\n", T(L"Загрузчик карт", L"Map downloader", L"Karten-Downloader"), no[g_lang], w_ldr);
+        wcat(g_body, t);
+        if (r_ldr && !HAND) { if (r_menu) wfmt(t, 420, L"%s: %s.\n", T(L"Пункт в меню", L"Menu item", L"Menüpunkt"), yes); else wfmt(t, 420, L"%s: %s, %s.\n", T(L"Пункт в меню", L"Menu item", L"Menüpunkt"), no[g_lang], w_menu); wcat(g_body, t); }
+        if (!r_patch) { wfmt(t, 420, L"%s: %s, %s.\n", T(L"Патч СитиГида", L"CityGuide patch", L"CityGuide-Patch"), no[g_lang], w_patch); wcat(g_body, t); }
+        else if (x_big != was) { wfmt(t, 420, L"%s: %s.\n", T(L"Патч СитиГида", L"CityGuide patch", L"CityGuide-Patch"), x_big ? yes : T(L"убран", L"removed", L"entfernt")); wcat(g_body, t); }
+        wcat(g_body, L"\n");
+        if (r_ldr && (!r_menu || HAND)) by_hand();
+        else wcat(g_body, T(L"СитиГид продолжит работать. Можно попробовать ещё раз. Подробности - в файле CGSetup.log в папке UPDATE на карте.", L"CityGuide will keep working. You can try again. Details are in CGSetup.log in the UPDATE folder on the card.", L"CityGuide funktioniert weiter. Sie können es erneut versuchen. Details stehen in CGSetup.log im Ordner UPDATE auf der Karte."));
+        screen(!r_ldr && x_big == was ? T(L"Установить не удалось", L"Installation failed", L"Installation fehlgeschlagen") : T(L"Установлено не всё", L"Not everything was installed", L"Nicht alles wurde installiert"), 1, A_INSTALL, A_EXIT, 0);
+        return;
+    }
     if (!ok) {
         wfmt(g_body, 1400, T(L"Причина: %s.\n\nСитиГид продолжит работать. Можно попробовать ещё раз. Подробности - в файле CGSetup.log в папке UPDATE на карте.",
                              L"Reason: %s.\n\nCityGuide will keep working. You can try again. Details are in CGSetup.log in the UPDATE folder on the card.",
                              L"Grund: %s.\n\nCityGuide funktioniert weiter. Sie können es erneut versuchen. Details stehen in CGSetup.log im Ordner UPDATE auf der Karte."), g_why);
-        look();
-        screen(a == A_INSTALL && ALL_SET && CACHE_DIRTY ? T(L"Загрузчик стоит, но патч не удался", L"Downloader installed, but patching failed", L"Downloader installiert, Patch fehlgeschlagen") : a == A_INSTALL ? T(L"Установить не удалось", L"Installation failed", L"Installation fehlgeschlagen") : T(L"Удалить не удалось", L"Removal failed", L"Entfernen fehlgeschlagen"), 1, a, A_EXIT, 0);
+        look();                                                 /* затирает g_why, поэтому после текста */
+        screen(T(L"Удалено не всё", L"Not everything was removed", L"Nicht alles wurde entfernt"), 1, A_REMOVE, A_EXIT, 0);
         return;
     }
     if (a == A_INSTALL && only) {
@@ -909,16 +1102,19 @@ static void run_action(int a)
                              L"Der Cache für Kartenobjekte ist jetzt größer. Der Startbildschirm von CityGuide zeigt nun Version 7.9.7.241.\n\nFalls es sich von selbst schließt oder nicht startet, diese Karte erneut einlegen und das Häkchen entfernen: Das originale CityGuide wird wiederhergestellt.\n\n%s"), TAKE_OUT);
         else wfmt(g_body, 1400, T(L"Программа СитиГид снова такая, какой была.\n\n%s", L"The CityGuide program is back to the original.\n\n%s", L"Das Programm CityGuide ist wieder im Originalzustand.\n\n%s"), TAKE_OUT);
         screen(x_big ? T(L"Готово, патч применён", L"Done, the patch is applied", L"Fertig, Patch angewendet") : T(L"Готово, патч убран", L"Done, the patch is removed", L"Fertig, Patch entfernt"), 0, A_EXIT, A_START, 0);
+    } else if (a == A_INSTALL && HAND) {
+        g_body[0] = 0; by_hand(); if (x_big && !was) wcat(g_body, T(L"\n\nПатч для СитиГида применён, на экране загрузки будет версия 7.9.7.241.", L"\n\nThe CityGuide patch is applied, its loading screen will show version 7.9.7.241.", L"\n\nDer CityGuide-Patch ist angewendet, der Startbildschirm zeigt Version 7.9.7.241.")); wcat(g_body, L"\n\n"); wcat(g_body, TAKE_OUT);
+        screen(T(L"Готово, загрузчик карт скопирован", L"Done, the map downloader is copied", L"Fertig, der Karten-Downloader ist kopiert"), 0, A_EXIT, 0, 0);
     } else if (a == A_INSTALL) {
-        wfmt(g_body, 1400, T(L"%s\n\nГде искать: Меню → Разное → Настройки → пролистать вниз → «Обновить карты». Для скачивания нужен Wi-Fi, например точка доступа на телефоне.",
-                             L"%s\n\nWhere to find it: in the CityGuide settings list, scroll down to \"Update maps\". Downloading needs Wi-Fi, for example a hotspot on your phone.",
-                             L"%s\n\nSo finden Sie es: in den CityGuide-Einstellungen nach unten blättern bis \"Karten laden\". Zum Laden wird WLAN benötigt, z. B. ein Hotspot vom Telefon."), TAKE_OUT);
-        if (!m_cur.n) wcat(g_body, T(L"\n\nЕсли карта рисуется медленно: Настройки → Карты → Вид → «Детализация карты», выберите пониже.", L"\n\nIf the map draws slowly, choose a lower \"Detalisation level\" in the map view settings.", L"\n\nWird die Karte langsam gezeichnet: in den Ansichtseinstellungen der Karte \"Detaillierte Karte\" niedriger wählen."));      /* оба абзаца сразу не помещаются */
+        wfmt(g_body, 1400, T(L"%s\n\nГде искать: %s. Для скачивания нужен Wi-Fi, например точка доступа на телефоне.",
+                             L"%s\n\nWhere to find it: %s. Downloading needs Wi-Fi, for example a hotspot on your phone.",
+                             L"%s\n\nSo finden Sie es: %s. Zum Laden wird WLAN benötigt, z. B. ein Hotspot vom Telefon."), TAKE_OUT, where());
+        if (!m_cur.n) wcat(g_body, T(g_inmaps == 2 ? L"\n\nЕсли карта рисуется медленно: Карты → Вид → «Детализация карты», выберите пониже." : L"\n\nЕсли карта рисуется медленно: Настройки → Карты → Вид → «Детализация карты», выберите пониже.", L"\n\nIf the map draws slowly, choose a lower \"Detalisation level\" in the map view settings.", L"\n\nWird die Karte langsam gezeichnet: in den Ansichtseinstellungen der Karte \"Detaillierte Karte\" niedriger wählen."));      /* оба абзаца сразу не помещаются */
         else wcat(g_body, T(L"\n\nКогда скачаете новые карты, вставьте эту SD-карту снова и уберите штатные карты: они мешают.", L"\n\nAfter downloading new maps, insert this SD card again and remove the stock maps: they interfere.", L"\n\nNach dem Laden neuer Karten diese SD-Karte erneut einlegen und die Originalkarten entfernen: Sie stören."));
         if (x_big && !was) wcat(g_body, T(L"\n\nПатч для СитиГида применён, на экране загрузки будет версия 7.9.7.241. Если СитиГид станет закрываться сам, вставьте эту карту снова и снимите галочку.", L"\n\nThe CityGuide patch is applied, its loading screen will show version 7.9.7.241. If CityGuide starts closing by itself, insert this card again and clear the check mark.", L"\n\nDer Patch für CityGuide ist angewendet, der Startbildschirm zeigt Version 7.9.7.241. Falls CityGuide sich von selbst schließt, diese Karte erneut einlegen und das Häkchen entfernen."));
         screen(T(L"Готово, загрузчик карт установлен", L"Done, the map downloader is installed", L"Fertig, der Karten-Downloader ist installiert"), 0, A_EXIT, MAPS_BTN, 0);
     } else {
-        wfmt(g_body, 1400, T(L"Пункт меню убран, программа удалена. Скачанные карты и настройки загрузчика остались.%s\n\n%s", L"The menu item and the program are gone. Downloaded maps and the downloader settings are kept.%s\n\n%s", L"Menüpunkt und Programm wurden entfernt. Geladene Karten und die Einstellungen bleiben.%s\n\n%s"),
+        wfmt(g_body, 1400, hand ? T(L"Программа удалена. Скачанные карты и настройки загрузчика остались.%s\n\n%s", L"The program is gone. Downloaded maps and the downloader settings are kept.%s\n\n%s", L"Das Programm wurde entfernt. Geladene Karten und die Einstellungen bleiben.%s\n\n%s") : T(L"Пункт меню убран, программа удалена. Скачанные карты и настройки загрузчика остались.%s\n\n%s", L"The menu item and the program are gone. Downloaded maps and the downloader settings are kept.%s\n\n%s", L"Menüpunkt und Programm wurden entfernt. Geladene Karten und die Einstellungen bleiben.%s\n\n%s"),
              was && !x_big ? T(L" Патч убран, СитиГид снова исходный.", L" The patch is removed, CityGuide is the original again.", L" Der Patch ist entfernt, CityGuide ist wieder original.") : L"", TAKE_OUT);
         screen(T(L"Загрузчик карт удалён", L"The map downloader was removed", L"Der Karten-Downloader wurde entfernt"), 0, A_EXIT, 0, 0);
     }
@@ -971,7 +1167,7 @@ static void paint(HDC dc)
     if (c.bottom > bot - top) SelectObject(dc, g_fbs);
     SetTextColor(dc, C_TEXT); t.top = top; t.bottom = bot; DrawTextW(dc, g_body, -1, &t, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
     SelectObject(dc, g_fbtn); SetTextColor(dc, RGB(110, 110, 110)); t.top = r.bottom - 21; t.bottom = r.bottom - 2;
-    DrawTextW(dc, L"CGMapUpdater " APP_VER L"   " APP_COPY, -1, &t, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX);
+    DrawTextW(dc, T(L"Установщик " SETUP_VER L"   " APP_COPY, L"Installer " SETUP_VER L"   " APP_COPY, L"Installer " SETUP_VER L"   " APP_COPY), -1, &t, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, of);
 }
 static void paint_btn(HWND w, HDC dc)
@@ -1076,7 +1272,7 @@ static int app_main(HINSTANCE inst)
     h = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
     if (h == INVALID_HANDLE_VALUE) path_join(p, g_cg, L"CGSetup.log"); else CloseHandle(h);
     log_init(p);
-    logw(L"---- установщик CGMapUpdater %s, %s, из %s", APP_VER, APP_COPY, g_exedir);
+    logw(L"---- установщик %s (загрузчик на карте %s), %s, из %s", SETUP_VER, APP_VER, APP_COPY, g_exedir);
     if (FindWindowW(SETUP_CLASS, 0)) { logw(L"установщик уже открыт - выхожу"); return 0; }
     nav = FindWindowW(NAV_CLASS, 0) != 0;
     if (nav && !g_hand) { logw(L"навигатор уже работает - выхожу"); return 0; }
@@ -1113,11 +1309,8 @@ static int app_main(HINSTANCE inst)
     } else {
         lang_get();
         recover(LOADER); recover(L"default.ini"); recover(LANGPACK);
-        if (!x_sup) {
-            wfmt(g_body, 1400, T(L"В этой версии СитиГида (%s) нет запуска обновления из меню, поэтому установить загрузчик карт сюда нельзя. Ничего не изменено.\n\n%s", L"This version of CityGuide (%s) cannot start an update from its menu, so the map downloader cannot be installed. Nothing was changed.\n\n%s", L"Diese CityGuide-Version (%s) kann keine Aktualisierung aus dem Menü starten, daher ist die Installation nicht möglich. Es wurde nichts geändert.\n\n%s"), x_ver[0] ? x_ver : L"?", TAKE_OUT);
-            logw(L"в CityGuideCE.exe нет UpdaterPath=");
-            screen(T(L"Эта версия СитиГида не подходит", L"This CityGuide version is not supported", L"Diese CityGuide-Version wird nicht unterstützt"), 1, A_EXIT, 0, 0);
-        } else scr_start();
+        if (!x_sup) logw(L"в CityGuideCE.exe нет UpdaterPath= - только копирую загрузчик, запуск вручную");
+        scr_start();
     }
     ShowWindow(g_wnd, SW_SHOW); front(); UpdateWindow(g_wnd);
     SetTimer(g_wnd, 1, 200, 0);

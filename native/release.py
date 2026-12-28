@@ -61,28 +61,35 @@ def manifest(d, ver, build, exe, txt=''):
 def version():
     s = open(os.path.join(H, 'src', 'plat.h'), encoding='utf-8').read(); v = re.search(r'APP_VER L"([\d.]+)"', s)[1]; b = int(re.search(r'APP_BUILD (\d+)', s)[1])
     q = [int(x) for x in v.split('.')] + [0, 0]; assert b == q[0] * 10000 + q[1] * 100 + q[2], 'APP_BUILD не соответствует APP_VER'; return v, b
+def setup_version(): return re.search(r'SETUP_VER L"([\d.]+)"', open(os.path.join(H, 'src', 'setup.c'), encoding='utf-8').read())[1]
 if __name__ == '__main__':
     if sys.argv[1:] == ['key']:
         if os.path.exists(KEY): sys.exit('ключ уже есть: ' + KEY)
         d = secrets.randbelow(N - 1) + 1; os.makedirs(os.path.dirname(KEY), exist_ok=True); open(KEY, 'x').write('%064x\n' % d); q = pub(d)
         open(os.path.join(H, 'src', 'updkey.h'), 'w', newline='\n').write('/* открытый ключ подписи обновлений (P-256); закрытый - только у автора, см. release.py */\n' + ''.join('    ' + ' '.join('0x%02x,' % c for c in q[i:i + 13]) + '\n' for i in range(0, 65, 13)))
         print('ключ создан:', KEY); sys.exit()
-    d = int(open(KEY).read(), 16); v, b = version(); D = os.path.join(R, 'публикация', 'выпуск', v); K = os.path.join(R, 'установка с карты')
+    d = int(open(KEY).read(), 16); v, b = version(); rel = setup_version()     # выпуск называется по установщику; загрузчик может остаться прежним
+    assert [int(x) for x in rel.split('.')] >= [int(x) for x in v.split('.')], 'SETUP_VER в setup.c меньше версии загрузчика'; D = os.path.join(R, 'публикация', 'выпуск', rel); K = os.path.join(R, 'установка с карты')
     assert bytes(int(x, 16) for x in re.findall(r'0x([0-9a-f]{2})', open(os.path.join(H, 'src', 'updkey.h')).read())) == pub(d), 'ключ не тот, что в src/updkey.h'
     exe = open(os.path.join(R, 'bin', 'CGMapUpdater.exe'), 'rb').read()
     assert b'CGMU-BUILD=%d;' % b in exe and v.encode('utf-16le') in exe, 'bin/CGMapUpdater.exe - другой версии: сначала собрать'
     assert exe == open(os.path.join(K, 'UPDATE', 'CGMapUpdater.exe'), 'rb').read(), 'в комплекте для SD-карты другой загрузчик: запустить mksetup.py'
-    o = news(); assert o[0][0] == v, 'что нового.txt: нет описания версии ' + v
-    os.makedirs(D, exist_ok=True); open(os.path.join(D, 'update.txt'), 'wb').write(manifest(d, v, b, exe, notes(o, 3600)))
+    o = news(); assert o[0][0] == rel, 'что нового.txt: нет описания версии ' + rel
+    os.makedirs(D, exist_ok=True)
+    if rel == v: upd = manifest(d, v, b, exe, notes(o, 3600))
+    else:                                       # загрузчик не менялся: файлы обновления - те же, что в его выпуске, никому ничего не предложится
+        old = os.path.join(R, 'публикация', 'выпуск', v); upd = open(os.path.join(old, 'update.txt'), 'rb').read()
+        assert exe == open(os.path.join(old, 'CGMapUpdater.exe'), 'rb').read(), 'загрузчик %s отличается от выпущенного: поднять APP_VER' % v
+    open(os.path.join(D, 'update.txt'), 'wb').write(upd)
     U = 'https://github.com/rybych2/CGMapUpdater/blob/main/docs/'
     open(os.path.join(D, 'описание.md'), 'w', encoding='utf-8', newline='\n').write(
-        '**Что нового**\n\n' + ''.join('- %s\n' % l for l in o[0][2]['ru']) + '\n**Установка:** скачайте `CGMapUpdater-' + v + '.zip` и следуйте [инструкции](' + U + 'installation.ru.md). Начиная с 2.9.1 загрузчик обновляется сам. Файлы `CGMapUpdater.exe` и `update.txt` нужны для автоматического обновления, вручную их качать не надо.\n\n---\n\n'
-        '**What is new**\n\n' + ''.join('- %s\n' % l for l in o[0][2]['en']) + '\n**Installation:** download `CGMapUpdater-' + v + '.zip` and follow the [guide](' + U + 'installation.en.md). Since 2.9.1 the downloader updates itself. `CGMapUpdater.exe` and `update.txt` are used for automatic updates, you do not need to download them.\n')
+        '**Что нового**\n\n' + ''.join('- %s\n' % l for l in o[0][2]['ru']) + '\n**Установка:** скачайте `CGMapUpdater-' + rel + '.zip` и следуйте [инструкции](' + U + 'installation.ru.md). Файлы `CGMapUpdater.exe` и `update.txt` нужны для автоматического обновления, вручную их качать не надо.\n\n---\n\n'
+        '**What is new**\n\n' + ''.join('- %s\n' % l for l in o[0][2]['en']) + '\n**Installation:** download `CGMapUpdater-' + rel + '.zip` and follow the [guide](' + U + 'installation.en.md). `CGMapUpdater.exe` and `update.txt` are used for automatic updates, you do not need to download them.\n')
     for f, l in (('README.txt', 'ru'), ('README.en.txt', 'en')): open(os.path.join(K, f), 'wb').write(b'\xff\xfe' + plain(open(os.path.join(R, 'публикация', 'docs', 'installation.%s.md' % l), encoding='utf-8').read()).replace('\n', '\r\n').encode('utf-16le'))
     open(os.path.join(D, 'CGMapUpdater.exe'), 'wb').write(exe)
     rd = lambda *p: open(os.path.join(R, *p), encoding='utf-8').read()
     lic = '\ufeffCGMapUpdater\n\n' + rd('..', 'github-загрузчик', 'LICENSE') + '\n\n' + rd('..', 'github-загрузчик', 'THIRD-PARTY.md').replace('```\n', '')
-    with zipfile.ZipFile(os.path.join(D, 'CGMapUpdater-%s.zip' % v), 'w', zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(os.path.join(D, 'CGMapUpdater-%s.zip' % rel), 'w', zipfile.ZIP_DEFLATED) as z:
         for n in ('UPDATE/Updater.exe', 'UPDATE/CGMapUpdater.exe', 'README.txt', 'README.en.txt'): z.write(os.path.join(K, n), n)
         z.writestr('LICENSE.txt', lic.replace('\n', '\r\n').encode('utf-8'))
     print('готово:', os.path.normpath(D), {f: os.path.getsize(os.path.join(D, f)) for f in sorted(os.listdir(D))})

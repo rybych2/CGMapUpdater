@@ -69,6 +69,8 @@ EXTRA=[('<!--subseting name="subset_quality"/-->','    <subseting name="subset_q
 def opened(t):
     for h,v in EXTRA: t=t.replace(h,v.strip())
     return t
+CGU='<subseting name="cg_update" info="@cg_update_info" layout="Action_info"/>'
+inmaps=lambda g:g.count(CGU)==1 and g[g.index('<setting name="settings_map"'):].split('\r\n')[2].strip()==CGU and '<!--'+CGU[1:-1]+'-->' in g[g.index('<setting name="settings1"'):g.index('<setting name="settings_map"')]
 def langpack_ok(a,b,visible=True):
     za,zb=Z(a),Z(b); chk('архив цел',zb.testzip() is None); chk('состав и порядок те же',za.namelist()==zb.namelist())
     diff=[n for n in za.namelist() if za.read(n)!=zb.read(n)]; chk('изменены только меню и надписи',set(diff)<={'general/general.xml','rus/rus.xml','eng/eng.xml','de/de.xml'},diff)
@@ -81,7 +83,7 @@ def langpack_ok(a,b,visible=True):
         if t!=(d[0]-1980)<<25|d[1]<<21|d[2]<<16|d[3]<<11|d[4]<<5|d[5]//2: chk('дата в записи '+i.filename,False)
         pos=lo+30+nl+xl+i.compress_size
     else: chk('записи идут подряд',True)
-    g=zb.read('general/general.xml').decode('utf-16'); chk('пункт меню '+('открыт' if visible else 'скрыт'),('    <subseting name="cg_update" info="@cg_update_info" layout="Action_info"/>\r\n' in g)==visible); chk('детализация, снимок, треки открыты',all(g.count(v)==1 and h not in g for h,v in EXTRA))
+    g=zb.read('general/general.xml').decode('utf-16'); chk('пункт меню '+('открыт' if visible else 'скрыт'),('    <subseting name="cg_update" info="@cg_update_info" layout="Action_info"/>\r\n' in g)==visible); chk('он вторым в разделе «Карты», заводской скрытый не тронут',not visible or inmaps(g)); chk('детализация, снимок, треки открыты',all(g.count(v)==1 and h not in g for h,v in EXTRA))
     return za,zb
 def title(U,t): return waitfor(lambda:U.btns()==t,5)
 T0=time.time(); which=sys.argv[5:]
@@ -114,8 +116,8 @@ if case('скрытые пункты'):
     HT,VT=EXTRA[2][0],EXTRA[2][1].strip(); U=Unit('q4'); edit(U,lambda t:opened(t).replace(VT,HT)); U.go(); U.press(0); waitfor(lambda:U.btns()==['Открыть СитиГид'],15); chk('открывает только недостающий',G(U).count(VT)==1 and HT not in G(U) and G(U).count(V)==1); U.close(0); U.end()
     U=Unit('q2'); edit(U,lambda t:t.replace(H,V)); t=G(U); U.go(); U.press(0); waitfor(lambda:U.btns()==['Открыть СитиГид'],15); chk('уже открытую не трогает',G(U).count(V)==1 and H not in G(U)); U.close(0); U.end()
     A='    <subseting name="cg_update" info="@cg_update_info" layout="Action_info"/>\r\n'; ALL=lambda t:opened(t).replace('<!--subseting name="cg_update" info="@cg_update_info" layout="Action_info"/-->',A.strip())
-    U=Unit('q5'); edit(U,ALL); t=G(U); U.go(); U.tick(); U.press(0); chk('всё уже открыто: установлено',title(U,['Открыть СитиГид'])); chk('пункты не изменены и не задвоены',G(U)==t and G(U).count('<subseting name="cg_update"')==1); U.close(0); b=rd(U.cg+'/'+LP); U.forget(); U.go(); chk('второй запуск: всё стоит',U.btns()[1:]==['Удалить'],U.btns()); U.close(0); chk('файл меню больше не переписывается',rd(U.cg+'/'+LP)==b); U.end()
-    U=Unit('q6'); edit(U,lambda t:t.replace('    <!--subseting name="cg_update"',A+'    <!--subseting name="cg_update"').replace('    '+H,'    '+H+'\r\n    '+V)); t=G(U); U.go(); U.tick(); U.press(0); chk('открыт отдельной строкой: дубля нет',title(U,['Открыть СитиГид']) and all(G(U).count('<subseting name="%s"'%n)==1 for n in('cg_update','subset_quality')),t!=''); U.close(0); U.end()
+    U=Unit('q5'); edit(U,ALL); t=G(U); U.go(); U.tick(); U.press(0); chk('всё уже открыто в общем списке: установлено',title(U,['Открыть СитиГид'])); chk('пункт переехал в «Карты», остальное не изменено',inmaps(G(U)) and G(U).replace('    '+CGU+'\r\n','')==opened(Z(O(LP)).read('general/general.xml').decode('utf-16'))); U.close(0); b=rd(U.cg+'/'+LP); U.forget(); U.go(); chk('второй запуск: всё стоит',U.btns()[1:]==['Удалить'],U.btns()); U.close(0); chk('файл меню больше не переписывается',rd(U.cg+'/'+LP)==b); U.end()
+    U=Unit('q6'); edit(U,lambda t:t.replace('    <!--subseting name="cg_update"',A+'    <!--subseting name="cg_update"').replace('    '+H,'    '+H+'\r\n    '+V)); t=G(U); U.go(); U.tick(); U.press(0); chk('открыт отдельной строкой: дубля нет',title(U,['Открыть СитиГид']) and all(G(U).count('<subseting name="%s"'%n)==1 for n in('cg_update','subset_quality')) and G(U).index(CGU)>G(U).index('<setting name="settings_map"'),t!=''); U.close(0); U.end()
     U=Unit('q3'); edit(U,lambda t:t.replace('    '+H+'\r\n','')); U.go(); U.press(0); chk('версия без этого пункта: загрузчик ставится',waitfor(lambda:U.btns()==['Открыть СитиГид'],15) and 'subset_quality' not in G(U) and VT in G(U) and 'треки: -1 1 1' in U.log()); U.close(0); U.end()
 if case('отказ'):
     U=Unit('u2'); U.go(); chk('СитиГид запущен',U.close(1)); chk('ничего не тронуто',sorted(os.listdir(U.cg))==sorted(['default.ini',LP,'CityGuideCE.exe','settings.ini']) and rd(U.cg+'/'+LP)==rd(O(LP))); U.end()
@@ -134,9 +136,13 @@ if case('обрыв питания'):
 if case('ошибки'):
     U=Unit('u5'); open(U.up+'/CGMapUpdater.exe','wb').write(rd(loader)[:100000]); U.go(); U.press(0); chk('обрезанный exe не ставится',waitfor(lambda:'повреждён' in U.log(),5)); time.sleep(.3); U.shot('ru5'); chk('файлы целы',rd(U.cg+'/'+LP)==rd(O(LP)) and rd(U.cg+'/default.ini')==rd(O('default.ini')) and not os.path.exists(U.cg+'/CGMapUpdater.exe')); U.close(1); U.end()
     U=Unit('u6'); os.remove(U.cg+'/CityGuideCE.exe'); U.go(); chk('нет СитиГида: только выход',U.btns()==['Открыть СитиГид'],U.btns()); U.close(0); U.end()
-    U=Unit('u7'); b=rd(U.cg+'/CityGuideCE.exe').replace(b'UpdaterPath=',b'UpdaterPbth='); open(U.cg+'/CityGuideCE.exe','wb').write(b); U.go(); chk('неподходящая версия: только выход',U.btns()==['Открыть СитиГид'],U.btns()); U.shot('ru6'); U.close(0); chk('ничего не тронуто',rd(U.cg+'/'+LP)==rd(O(LP))); U.end()
-    U=Unit('u8'); b=bytearray(rd(U.cg+'/'+LP)); z=Z(O(LP)); b[z.getinfo('general/general.xml').header_offset+100]^=255; open(U.cg+'/'+LP,'wb').write(b); U.go(); U.press(0); chk('повреждённое меню: отказ',waitfor(lambda:'НЕ УДАЛАСЬ' in U.log(),8)); chk('файл не переписан',rd(U.cg+'/'+LP)==bytes(b)); time.sleep(.3); U.close(1); U.end()
-    U=Unit('u9'); os.chmod(U.cg+'/'+LP,0o444); U.go(); U.press(0); chk('файл не заменить: отказ',waitfor(lambda:'НЕ УДАЛАСЬ' in U.log(),8)); os.chmod(U.cg+'/'+LP,0o666); chk('меню цело',rd(U.cg+'/'+LP)==rd(O(LP))); time.sleep(.3); chk('повтор после ошибки',U.btns()[0] in('Установить','Обновить','Установить снова'),U.btns()); U.press(0); chk('со второго раза готово',waitfor(lambda:U.btns()==['Открыть СитиГид'],15)); U.close(0); U.end()
+    NOUP=lambda U:open(U.cg+'/CityGuideCE.exe','wb').write(rd(O('CityGuideCE.exe')).replace(b'UpdaterPath=',b'UpdaterPbth=')); keep=('CityGuideCE.exe','default.ini',LP); snap=lambda U:[rd(U.cg+'/'+f) for f in keep]
+    U=Unit('u7'); NOUP(U); z=snap(U); U.go(); chk('нет запуска из меню: предлагает скопировать',U.btns()==['Установить','Открыть СитиГид'] and not U.box(),U.btns()); U.shot('ru6'); chk('само ничего не ставит',not os.path.exists(U.cg+'/CGMapUpdater.exe')); U.press(0); chk('скопирован',title(U,['Открыть СитиГид']) and rd(U.cg+'/CGMapUpdater.exe')==rd(loader)); U.shot('ru7'); chk('СитиГид и меню не тронуты',snap(U)==z and not os.path.exists(U.cg+'/CGMapUpdater.bak')); U.close(0)
+    U.forget(); U.go(); chk('второй раз: уже скопирован, отсчёт',U.btns()[0].startswith('Открыть СитиГид (') and U.btns()[1:]==['Удалить'],U.btns()); U.shot('ru8'); U.press(1); chk('удаляется',title(U,['Открыть СитиГид']) and not os.path.exists(U.cg+'/CGMapUpdater.exe') and snap(U)==z); U.close(0); U.end()
+    U=Unit('uh'); U.go(); U.press(0); title(U,['Открыть СитиГид']); U.close(0); NOUP(U); U.forget(); U.go(); U.press(1); chk('СитиГид сменили после установки: удаление чистит меню и путь',waitfor(lambda:not os.path.exists(U.cg+'/CGMapUpdater.exe'),10) and not [l for l in ini(rd(U.cg+'/default.ini')) if 'cgmapupdater' in l.lower()]); U.close(0); U.end()
+    for q,l in(('de',25701),('en',25966)): U=Unit('uj'+q,lang=l); NOUP(U); U.go(); U.shot('n1'+q); U.press(0); chk(q+': скопирован',waitfor(lambda:len(U.btns())==1,10)); U.shot('n2'+q); U.close(0); U.end()
+    U=Unit('u8'); b=bytearray(rd(U.cg+'/'+LP)); z=Z(O(LP)); b[z.getinfo('general/general.xml').header_offset+100]^=255; open(U.cg+'/'+LP,'wb').write(b); U.go(); U.press(0); chk('повреждённое меню: загрузчик всё равно скопирован',title(U,['Открыть СитиГид']) and rd(U.cg+'/CGMapUpdater.exe')==rd(loader)); chk('файл не переписан',rd(U.cg+'/'+LP)==bytes(b)); U.close(0); U.end()
+    U=Unit('u9'); os.chmod(U.cg+'/'+LP,0o444); U.go(); U.press(0); chk('файл не заменить: отказ',waitfor(lambda:'НЕ УДАЛАСЬ' in U.log(),8)); time.sleep(.3); U.shot('ru9'); chk('но загрузчик стоит',rd(U.cg+'/CGMapUpdater.exe')==rd(loader)); os.chmod(U.cg+'/'+LP,0o666); chk('меню цело',rd(U.cg+'/'+LP)==rd(O(LP))); time.sleep(.3); chk('повтор после ошибки',U.btns()[0] in('Установить','Обновить','Установить снова'),U.btns()); U.press(0); chk('со второго раза готово',waitfor(lambda:U.btns()==['Открыть СитиГид'],15)); U.close(0); U.end()
 def maps(U,names,osm=()):                       # штатные - случайные байты; OSM - с настоящим словом в заголовке
     m=U.cg+'/CGMaps'; os.makedirs(m+'/Sub',exist_ok=True)
     for n in names: open(m+'/'+n,'wb').write(b'PMGC'+n.encode()*90000)
@@ -190,6 +196,56 @@ if case('кэш'):
     U=Unit('k1'); U.go(); chk('галочка есть',U.box()); U.shot('k1a'); U.tap(210); U.shot('k1b'); U.tap(210); U.tap(200,up=200); time.sleep(.3); chk('палец увели с кнопки - ничего',U.btns()==INST,U.btns()); U.tap(200); chk('установлено с кэшем',title(U,FIN1)); chk('файл байт в байт как проверенный',nav(U)==NEW); chk('оригинал сохранён',sha(rd(BAK(U)))==OLD); chk('на итоге галочки нет',not U.box()); U.shot('k1c'); U.close(0)
     U.forget(); U.go(); chk('уже установлено',U.btns()[1:]==['Удалить'] and 'кэш: 60 МБ' in U.log(),U.btns()); U.shot('k1d'); U.tick(); chk('сняли - «Применить»',U.btns()==['Применить','Удалить'],U.btns()); U.tick(); chk('вернули - применять нечего, отсчёт не идёт',U.btns()==['Открыть СитиГид','Удалить'],U.btns()); U.tick(); U.press(0); chk('кэш возвращён',title(U,['Открыть СитиГид','Назад']) and nav(U)==OLD and not os.path.exists(BAK(U))); U.shot('k1e')
     U.press(1); waitfor(lambda:U.btns()[1:]==['Удалить'],5); U.tick(); U.press(0); chk('и снова включён',title(U,['Открыть СитиГид','Назад']) and nav(U)==NEW); U.shot('k1f'); U.press(1); waitfor(lambda:U.btns()[1:]==['Удалить'],5); U.press(1); chk('удаление возвращает исходный СитиГид',title(U,FIN1) and nav(U)==OLD and not os.path.exists(BAK(U))); U.shot('k1g'); chk('мусора нет',not [f for f in os.listdir(U.cg) if f.endswith('.new')]); U.close(0); U.end()
+def foreign(U,maps=True,tiles=True):            # чужая сборка: пункта cg_update и надписей нет, немецкого нет; maps - есть ли раздел «Карты», tiles - «Карты» и «Треки» плитками в «Разном»
+        a=Z(O(LP)); L=[i for i in a.infolist() if i.filename!='de/de.xml' and 'cg_update' not in i.filename]; f=io.BytesIO()
+        with zipfile.ZipFile(f,'w',8) as z:
+            for i in L:
+                d=a.read(i)
+                if i.filename.endswith(('general.xml','rus.xml','eng.xml')):
+                    t='\r\n'.join(x for x in d.decode('utf-16').split('\r\n') if 'name="cg_update' not in x)
+                    if i.filename=='general/general.xml':
+                        if not maps: assert '<setting name="settings_map"' in t; t=t.replace('<setting name="settings_map"','<setting name="moi_karty"')
+                        if tiles: g0=t.index('<items>',t.index('<menu name="other"'))+9; t=t[:g0]+'\t<item name="settings_map" tip="@settings_map"/>\r\n\t<item name="settings_tracks" tip="@settings_tracks"/>\r\n'+t[g0:]
+                    d=b'\xff\xfe'+t.encode('utf-16le')
+                z.writestr(i,d)
+        open(U.cg+'/'+LP,'wb').write(f.getvalue()); return f.getvalue()
+LD=lambda U:os.path.exists(U.cg+'/CGMapUpdater.exe') and rd(U.cg+'/CGMapUpdater.exe')==rd(loader); DI=lambda U:rd(U.cg+'/default.ini')==rd(O('default.ini'))
+def difl(a,b,n):                                # строки, которыми отличаются записи n двух архивов
+    import difflib; x,y=(zipfile.ZipFile(io.BytesIO(q)).read(n).decode('utf-16').split('\r\n') for q in (a,b)); return [l for l in difflib.ndiff(x,y) if l[0] in '+-']
+if case('переезд'):                             # прежний установщик (до 2.9.5) открывал пункт в общем списке «Настройки»
+    def old(U):
+        a=Z(U.cg+'/'+LP); f=io.BytesIO()
+        with zipfile.ZipFile(f,'w',8) as z:
+            for i in a.infolist():
+                d=a.read(i)
+                if i.filename=='general/general.xml': t=opened(d.decode('utf-16')); t=t.replace('    '+CGU+'\r\n','').replace('<!--'+CGU[1:-1]+'-->',CGU); assert t.count(CGU)==1; d=b'\xff\xfe'+t.encode('utf-16le')
+                z.writestr(i,d)
+        a.close(); open(U.cg+'/'+LP,'wb').write(f.getvalue())
+    GX=lambda U:Z(U.cg+'/'+LP).read('general/general.xml').decode('utf-16'); ST=opened(Z(O(LP)).read('general/general.xml').decode('utf-16'))
+    for n,lang in (('x1',29301),('x2',25966),('x3',25701)):
+        U=Unit(n,lang=lang); U.go(); U.press(0); waitfor(lambda:len(U.btns())==1,15); U.close(0); old(U); U.forget(); U.go(); chk(n+': стоит, но пункт в общем списке: предлагает обновить, отсчёта нет',len(U.btns())==3 and '(' not in U.btns()[0],U.btns()); U.shot(n+'a'); U.press(0); chk('переехал',waitfor(lambda:len(U.btns())==1,15) and inmaps(GX(U)) and GX(U).replace('    '+CGU+'\r\n','')==ST); U.shot(n+'b'); U.close(0); U.forget(); U.go(); chk('больше не предлагает',len(U.btns())==2,U.btns()); U.close(0); U.end()
+    U=Unit('x4'); U.go(); U.press(0); title(U,['Открыть СитиГид']); U.close(0); old(U); U.forget(); U.go(); U.press(1); chk('удаление убирает и старый пункт',waitfor(lambda:'удаление: готово' in U.log(),10) and GX(U)==ST and not LD(U) and DI(U)); time.sleep(.3); U.close(0); U.end()
+if case('чужое меню'):                          # пункт вписывается в раздел «Карты»
+    IT='    <subseting name="cg_update" info="@cg_update_info" layout="Action_info"/>'; TR=['- '+EXTRA[2][0],'+ '+EXTRA[2][1].strip()]
+    for n,tiles,lang in (('w1',True,29301),('w2',False,29301),('w3',True,25966)):
+        U=Unit(n,lang=lang); m=foreign(U,tiles=tiles); U.go(); U.shot(n+'a'); U.press(0); chk(n+': установлено',waitfor(lambda:len(U.btns())==1,15) and LD(U) and nav(U)==NEW and not DI(U)); U.shot(n+'b'); b=rd(U.cg+'/'+LP)
+        zb=zipfile.ZipFile(io.BytesIO(b)); za=zipfile.ZipFile(io.BytesIO(m)); chk('архив цел, состав тот же',zb.testzip() is None and zb.namelist()==za.namelist()+['day_2x/cg_update.bmp','day_2x/cg_update_mask.bmp'],zb.namelist()[-3:]); chk('значок - копия «скачать карты»',all(zb.read('day_2x/cg_update%s.bmp'%q)==za.read('day_2x/downloadmaps%s.bmp'%q) for q in ('','_mask'))); chk('изменены только меню и надписи',{i for i in za.namelist() if za.read(i)!=zb.read(i)}=={'general/general.xml','rus/rus.xml','eng/eng.xml'})
+        d=difl(m,b,'general/general.xml'); chk('пункт вписан один раз',d.count('+ '+IT)==1,d); g=zb.read('general/general.xml').decode('utf-16'); g0=g.index('<setting name="settings_map"'); chk('он второй в разделе «Карты»',g[g0:].split('\r\n')[2]==IT)
+        chk('«Треки» не задвоены',any('settings_tracks' in l for l in d)!=tiles,d)
+        chk('надписи',[l[2:].strip() for l in difl(m,b,'rus/rus.xml')]==['<string name="cg_update_info" value="карты и камеры"/>','<string name="cg_update" value="Обновить карты"/>'] and [l[2:].strip() for l in difl(m,b,'eng/eng.xml')]==['<string name="cg_update_info" value="maps and cameras"/>','<string name="cg_update" value="Update maps"/>'],difl(m,b,'rus/rus.xml'))
+        U.close(0); U.forget(); U.go(); chk('второй раз: уже установлено',len(U.btns())==2 and '(' in U.btns()[0],U.btns()); U.press(1); chk('удалено',waitfor(lambda:len(U.btns())==1,15) and not LD(U) and DI(U) and nav(U)==OLD); g=rd(U.cg+'/'+LP); chk('вписанная строка убрана',[l for l in difl(b,g,'general/general.xml')]==['- '+IT] and not any('cg_update' in l for l in difl(m,g,'general/general.xml'))); U.close(0)
+        U.forget(); U.go(); U.press(0); chk('установка снова: пункт и значок те же, не вторые',waitfor(lambda:len(U.btns())==1,15) and difl(b,rd(U.cg+'/'+LP),'general/general.xml')==[] and Z(U.cg+'/'+LP).namelist()==zb.namelist()); U.close(0); U.end()
+if case('независимо'):                          # меню, загрузчик и патч друг другу не мешают
+    nomenu=lambda U:foreign(U,maps=False)
+    U=Unit('q1'); m=nomenu(U); U.go(); chk('чужое меню: установка и галочка предлагаются',U.btns()==INST and U.box(),U.btns()); U.shot('q1a'); U.press(0); chk('загрузчик и патч встали',title(U,FIN1) and LD(U) and nav(U)==NEW and sha(rd(BAK(U)))==OLD); chk('меню и default.ini не тронуты',rd(U.cg+'/'+LP)==m and DI(U)); U.shot('q1b'); U.close(0)
+    U.forget(); U.go(); chk('второй раз: стоит, отсчёт',U.btns()[0].startswith('Открыть СитиГид (') and U.btns()[1:]==['Удалить'] and U.box(),U.btns()); U.shot('q1c'); U.tick(); chk('сняли галочку - «Применить»',U.btns()==['Применить','Удалить'],U.btns()); U.press(0); chk('патч убран, загрузчик остался',title(U,['Открыть СитиГид','Назад']) and nav(U)==OLD and LD(U)); U.press(1); waitfor(lambda:U.btns()[1:]==['Удалить'],5); U.tick(); U.press(0); chk('патч снова',title(U,['Открыть СитиГид','Назад']) and nav(U)==NEW); U.press(1); waitfor(lambda:U.btns()[1:]==['Удалить'],5); U.press(1); chk('удалено всё',title(U,FIN1) and nav(U)==OLD and not LD(U) and rd(U.cg+'/'+LP)==m and DI(U)); U.shot('q1d'); U.close(0); U.end()
+    U=Unit('q2'); os.remove(U.cg+'/'+LP); U.go(); U.press(0); chk('языкового пакета нет: загрузчик и патч встали',title(U,FIN1) and LD(U) and nav(U)==NEW); U.close(0); U.end()
+    U=Unit('q3'); os.chmod(U.cg+'/'+LP,0o444); U.go(); U.press(0); chk('меню не записать: патч и загрузчик встали',waitfor(lambda:'НЕ УДАЛАСЬ' in U.log(),10) and nav(U)==NEW and LD(U)); time.sleep(.3); U.shot('q3'); os.chmod(U.cg+'/'+LP,0o666); U.press(0); chk('повтор дописал меню',title(U,FIN1) and nav(U)==NEW); os.chmod(U.cg+'/'+LP,0o444); U.close(0); U.forget(); U.go(); U.press(1); chk('удаление: патч снят, хотя меню не вышло; загрузчик оставлен под пунктом',waitfor(lambda:'НЕ УДАЛОСЬ' in U.log(),10) and nav(U)==OLD and LD(U)); time.sleep(.3); U.shot('q3r'); chk('причина названа','LangPack' in U.log().split('НЕ ВЫШЛО: меню')[-1][:80]); os.chmod(U.cg+'/'+LP,0o666); chk('кнопки после сбоя удаления',U.btns()==['Удалить','Открыть СитиГид'],U.btns()); U.press(0); chk('повтор удалил',title(U,FIN1) and not LD(U)); U.close(0); U.end()
+    U=Unit('q4'); open(U.up+'/CGMapUpdater.exe','wb').write(rd(loader)[:100000]); U.go(); U.press(0); chk('загрузчик на карте битый: патч встал, меню закрыто',waitfor(lambda:'НЕ УДАЛАСЬ' in U.log(),10) and nav(U)==NEW and rd(U.cg+'/'+LP)==rd(O(LP)) and DI(U) and not LD(U)); time.sleep(.3); U.shot('q4'); U.close(1); U.end()
+    U=Unit('q5',nav=BIG); nomenu(U); U.go(); U.press(0); chk('чужое меню и прежний патч: номер сменён',title(U,FIN1) and nav(U)==NEW and LD(U)); U.close(0); open(U.cg+'/CityGuideCE.exe','wb').write(BIG); U.forget(); U.go(); chk('при стоящем загрузчике предлагает обновить патч',U.btns()==['Применить','Открыть СитиГид','Удалить'],U.btns()); U.press(0); chk('обновлён',title(U,['Открыть СитиГид','Назад']) and nav(U)==NEW); U.close(0); U.end()
+    for q,l in(('de',25701),('en',25966)):
+        U=Unit('q6'+q,lang=l); nomenu(U); U.go(); U.shot('q6a'+q); U.press(0); chk(q+': встал',waitfor(lambda:len(U.btns())==1,15) and nav(U)==NEW); U.shot('q6b'+q); U.close(0); U.end()
+        U=Unit('q7'+q,lang=l); os.chmod(U.cg+'/'+LP,0o444); U.go(); U.press(0); waitfor(lambda:'НЕ УДАЛАСЬ' in U.log(),10); time.sleep(.3); U.shot('q7'+q); os.chmod(U.cg+'/'+LP,0o666); U.close(1); U.end()
 if case('кэш: отказы'):
     U=Unit('k2'); U.go(); U.tick(); U.press(0); title(U,FIN1); chk('без галочки СитиГид не тронут',nav(U)==OLD and not os.path.exists(BAK(U))); U.close(0); U.forget(); U.go(); chk('отказались от патча - потом не навязывается, отсчёт идёт',U.btns()[0].startswith('Открыть СитиГид (') and U.btns()[1:]==['Удалить'],U.btns()); U.shot('k2'); U.close(0); U.end()
     U=Unit('kl',lang=26220); U.go(); chk('неизвестный язык - английский',U.btns()==['Install','Open CityGuide'],U.btns()); U.shot('kl'); U.close(1); U.end(); U=Unit('ku',lang=30059); U.go(); chk('украинский - русские надписи',U.btns()==INST,U.btns()); U.close(1); U.end()

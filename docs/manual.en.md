@@ -21,12 +21,14 @@
 ## Quick start
 
 1. Connect the head unit to Wi-Fi, for example to your phone's hotspot.
-2. In CityGuide open the settings, scroll down and tap "Update maps". CityGuide closes and the downloader opens in a few seconds.
+2. In CityGuide open Settings → Maps and tap "Update maps". CityGuide closes and the downloader opens in a few seconds.
 3. Tap the gear icon, then "Countries", select the countries you need and press "Done".
 4. For speed cameras, enter your openspeedcam.net login and password in the settings, [see below](#speed-cameras-and-the-openspeedcam-account).
 5. In the list select "Speed cameras", your regions and the overview map of the country (code with `OVRV`). Small countries have a single map (code with `FULL`) and no overview map.
 6. Press "Download" and wait for the result at the bottom of the window.
 7. Close the downloader with the red cross. CityGuide starts by itself, already with the new maps.
+
+Starting the downloader from CityGuide has been tested only with the stock shell of the head unit. With custom shells it is not guaranteed: close CityGuide and start `CGMapUpdater.exe` from the CityGuide folder separately, through a launcher or the engineering menu.
 
 ## Speed cameras and the OpenSpeedcam account
 

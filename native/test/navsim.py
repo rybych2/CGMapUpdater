@@ -1,6 +1,6 @@
 # имитация оболочки G3NavHMI и СитиГида. sim.py <сценарий> <папка с exe>
 import sys; import hidden      # окна - только на скрытом рабочем столе
-import ctypes as C, ctypes.wintypes as W, socket, threading, time, sys, subprocess, os
+import ctypes as C, ctypes.wintypes as W, socket, threading, time, sys, subprocess, os, re
 u=C.WinDLL('user32',use_last_error=True); k=C.WinDLL('kernel32',use_last_error=True)
 LR=C.c_ssize_t; PROC=C.WINFUNCTYPE(LR,W.HWND,W.UINT,W.WPARAM,W.LPARAM)
 u.DefWindowProcW.argtypes=[W.HWND,W.UINT,W.WPARAM,W.LPARAM]; u.DefWindowProcW.restype=LR
@@ -104,6 +104,8 @@ def waitfor(f,t):
         if f(): return True
         time.sleep(.05)
     return bool(f())
+if sc=='fakecg':
+    window('CITYGUIDE_CLASS_WND','City Guide CE',lambda *a:0,top=False); time.sleep(12); os._exit(0)
 if sc=='bar':
     window('HHTaskBar','',lambda *a:0,box=(0,454,800,26)); print('ok',flush=True); time.sleep(60); os._exit(0)
 if u.FindWindowW('UPDATER',None): print('ОШИБКА: остался загрузчик от прошлого прогона - закройте его'); os._exit(2)
@@ -172,6 +174,27 @@ elif sc=='minexp':
     click_min(h); chk('свёрнуто',waitfor(lambda:u.IsIconic(h),2)); time.sleep(1); chk('само не вернулось',u.IsIconic(h))
     p2=subprocess.Popen([exe],cwd=d); chk('повторный запуск вернул окно',waitfor(lambda:not u.IsIconic(h),4)); chk('вторая копия вышла',waitfor(lambda:p2.poll() is not None,3))
     u.PostMessageW(h,16,0,0); chk('закрылся',waitfor(lambda:p.poll() is not None,8))
+elif sc.startswith('vesta'):    # VestaHome вместо штатной оболочки: ни мьютекса, ни UDP; завершился процесс СитиГида - выходит вперёд
+    class N: pnb=0
+    vh=window('VestaHome_Wnd','VestaHome',lambda *a:0); V=vh['h']; front=lambda:(u.SetWindowPos(V,-2,0,0,0,0,0x13),u.SetWindowPos(V,-1,0,0,0,0,3)); front()
+    L=lambda:open(os.path.join(d,'CGMapUpdater.log'),'rb').read().decode('utf-16','ignore')
+    # «навигатор», который запустит загрузчик: обычное окно, ложится под VestaHome
+    cmd=os.path.join(d,'cg.cmd'); open(cmd,'w',encoding='oem').write('@"%s" -X utf8 "%s" fakecg -\n'%(sys.executable,os.path.abspath(__file__))); ini=os.path.join(d,'CGMapUpdater.ini'); t=open(ini,encoding='utf-16').read(); open(ini,'w',encoding='utf-16',newline='').write(re.sub('navigator=.*',lambda m:'navigator='+cmd,t))
+    cg=CityGuide(N); time.sleep(.3); chk('СитиГид поверх VestaHome',topmost_of(V,cg.w['h'])==cg.w['h'])
+    if sc=='vestacam': cam=window('VestaHome_Rvc','camera',lambda *a:0)
+    p,h=cg.update(exe); chk('СитиГид нашёл окно',h); chk('СитиГид не сворачивался, пока ждал',cg.min==0)
+    if sc=='vestacam':
+        time.sleep(2); c=cam['h']; chk('камера видна, загрузчик её не закрыл',topmost_of(c,h,V)==c and not u.IsWindowVisible(h)); u.PostMessageW(c,16,0,0); cam['t'].join(3)
+    chk('загрузчик выше VestaHome',waitfor(lambda:topmost_of(V,h)==h,2))
+    for i in (1,2): time.sleep(1.5); front(); chk('VestaHome вышла вперёд, загрузчик вернулся %d'%i,topmost_of(V,h)==V and waitfor(lambda:topmost_of(V,h)==h,1))
+    chk('заголовок',title(h)=='Загрузчик карт')
+    if sc=='vestamin':
+        click_min(h); chk('свернулось',waitfor(lambda:topmost_of(V,h)==V and not u.IsWindowVisible(h),2)); time.sleep(1.5); chk('само не вылезло',not u.IsWindowVisible(h))
+        p2=subprocess.Popen([exe],cwd=d); chk('повторный запуск вернул окно',waitfor(lambda:topmost_of(V,h)==h,4)); chk('вторая копия вышла',waitfor(lambda:p2.poll() is not None,3))
+        u.ShowWindow(h,0); time.sleep(1.5); chk('MUTE дважды: спрятано и не вылезло',not u.IsWindowVisible(h))
+        cg2=CityGuide(N); time.sleep(.3); p3,h3=cg2.update(exe); chk('из СитиГида: то же окно',h3==h); chk('снова выше VestaHome',waitfor(lambda:topmost_of(V,h)==h,3)); time.sleep(3)
+    u.PostMessageW(h,16,0,0); chk('загрузчик закрылся',waitfor(lambda:not u.IsWindow(h),8)); G=lambda:u.FindWindowW('CITYGUIDE_CLASS_WND',None)
+    chk('СитиГид запущен и выше VestaHome',waitfor(lambda:G() and topmost_of(V,G())==G(),8)); front(); chk('удержан, если VestaHome вышла вперёд',waitfor(lambda:topmost_of(V,G())==G(),1)); chk('процесс загрузчика завершился',waitfor(lambda:p.poll() is not None,8)); chk('в журнале VestaHome',"оболочка VestaHome на экране" in L() and 'выведен поверх VestaHome' in L())
 elif sc=='explorer':            # без оболочки
     class N: pnb=0
     cg=CityGuide(N); time.sleep(.3); p,h=cg.update(exe); chk('СитиГид нашёл окно',h); chk('окно видно',u.IsWindowVisible(h)); time.sleep(1.5)
