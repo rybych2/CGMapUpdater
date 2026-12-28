@@ -89,5 +89,5 @@ The originals of the changed files are kept next to them, in the `CGMapUpdater.b
 - **CityGuide opened right away.** Check the folder and file names, restart the unit and tap the navigation tile again. If that does not help, install by hand with the second method.
 - **"Close CityGuide first", or nothing appears on start.** CityGuide is still running. Close it with "Exit" and start `Updater.exe` again.
 - **"CityGuide not found".** There is no `CityGuide` folder with `CityGuideCE.exe` on the storage of the head unit.
-- **"This CityGuide version is not supported".** It cannot start an update from its menu. The installer changes nothing in this case.
+- **"This CityGuide version is not supported".** It cannot start an update from its menu, so the installer changes nothing. In this case you can copy the downloader yourself and start it by hand: go to the Windows desktop through the engineering menu and copy `CGMapUpdater.exe` from the `UPDATE` folder to the CityGuide folder. Close CityGuide before starting the downloader.
 - **Another error.** Open an [issue](https://github.com/rybych2/CGMapUpdater/issues) and attach `CGSetup.log` from the `UPDATE` folder.
