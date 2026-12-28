@@ -87,6 +87,11 @@ Map names are shown in Russian in every interface language; use the country and 
 - The previous version of the map stays in the backup folder, one copy per map.
 - If the file is in use, close CityGuide and press "Download" again. What was downloaded is not lost.
 
+**If the download is slow or breaks off,** put the phone as close to the head unit as possible. If the phone plays sound over Bluetooth, turn that off during the download. There are two reasons:
+
+- The head unit has very poor Wi-Fi reception: in the Lada Vesta it does not see an access point even just outside the car. Its Wi-Fi antenna seems to be tiny or missing altogether. So even inside the car it matters where the phone lies.
+- Bluetooth and 2.4 GHz Wi-Fi use the same frequency band and interfere with each other. Music over Bluetooth is sent all the time, which leaves less airtime for the download.
+
 You can also download maps on a computer from [the same site](https://peirce.gis-lab.info/maps79.php) and put them into the map folder yourself. Do not rename the files. The downloader recognizes them and does not download them again.
 
 ## Map optimization
@@ -138,8 +143,6 @@ Only files signed by the author are installed. If the download fails, the old ve
 
 - **Red bar "No internet connection".** The head unit is not connected to Wi-Fi. The list loads by itself once connected.
 - **Orange bar "The internet does not respond".** Wi-Fi is there, but the map server cannot be reached. Check the phone's mobile data. The downloader retries every half a minute.
-
-If downloads break off often, put the phone closer to the head unit and turn Bluetooth off for a while: it may interfere with Wi-Fi.
 
 ## How to restore the previous map
 
