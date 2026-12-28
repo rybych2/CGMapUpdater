@@ -12,7 +12,7 @@
 
 - Карты России и ещё 32 стран, проверка обновлений.
 - База камер с openspeedcam.net.
-- Оптимизация карт без потери данных: СитиГиду нужно меньше памяти.
+- Оптимизация карт без потери данных: СитиГиду нужно меньше памяти. То же на компьютере делает скрипт [cgnet-compact](cgnet-compact/README.md).
 - Патч для СитиГида 7.9.7.240: большие карты больше не читаются с диска заново при каждом сдвиге. Исходную программу можно вернуть.
 - Интерфейс на русском, английском и немецком.
 
@@ -42,7 +42,7 @@ Downloads and updates OpenStreetMap maps and the speed camera database for the C
 
 - Maps of Russia and 32 more countries, update checks.
 - Speed camera database from openspeedcam.net.
-- Lossless map optimization: CityGuide needs less memory.
+- Lossless map optimization: CityGuide needs less memory. The [cgnet-compact](cgnet-compact/README.md) script does the same on a computer.
 - A patch for CityGuide 7.9.7.240: large maps are no longer read from disk again each time you move the map. The original program can be restored.
 - Interface in Russian, English and German.
 

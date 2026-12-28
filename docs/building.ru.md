@@ -7,6 +7,8 @@
 - `native/tools/llvm`: [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases), сборка `20261215-msvcrt-x86_64`;
 - `native/tools/bearssl-0.6`: [BearSSL 0.6](https://bearssl.org/).
 
+Для значка программы нужен Pillow: `pip install pillow`. Без него exe соберётся без значка.
+
 ```
 cd native
 python -X utf8 build.py ce CGMapUpdater src/app.c src/net.c src/util.c src/lite.c src/zl.c src/cams.c src/regions.c src/devinfo.c src/nav.c src/selfupd.c

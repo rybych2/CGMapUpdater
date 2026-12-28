@@ -6,7 +6,7 @@
 
 Цепочка для WinCE: clang (armv4t-none-eabi, ELF) -> ld.lld (скрипт компоновки) -> elf2pe (этот файл).
 """
-import os, struct, subprocess, sys, glob
+import os, struct, subprocess, sys, glob, re, res
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LLVM = os.path.join(HERE, 'tools', 'llvm', 'bin')
@@ -182,6 +182,8 @@ def compile_ce(src, tag):
     run([os.path.join(LLVM, 'clang.exe')] + CE_FLAGS + extra + ['-c', src, '-o', o])
     return o
 
+EXE_INFO = {'CGMapUpdater': ('plat.h', 'APP_VER', 'CGMapUpdater', 'Загрузчик карт СитиГида', True),
+            'CGSetup': ('setup.c', 'SETUP_VER', 'Updater', 'Установщик загрузчика карт СитиГида', False)}
 def build_ce(name, srcs, use_bear):
     imp = read_imports()
     os.makedirs(OBJ, exist_ok=True)
@@ -194,6 +196,9 @@ def build_ce(name, srcs, use_bear):
     os.makedirs(OUT_CE, exist_ok=True)
     out = os.path.join(OUT_CE, name + '.exe')
     n = elf2pe(elf, out, imp)
+    if name in EXE_INFO:                          # значок и сведения о версии в свойствах файла
+        f, tag, orig, desc, ic = EXE_INFO[name]
+        n = res.add(out, re.search(tag + r' L"([\d.]+)"', open(os.path.join(HERE, 'src', f), encoding='utf-8').read())[1], orig, desc, ic)
     print('WinCE ARM:', os.path.normpath(out), n, 'байт')
 
 def build_pc(name, srcs, use_bear):

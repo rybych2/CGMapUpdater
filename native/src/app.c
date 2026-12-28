@@ -1433,16 +1433,16 @@ static void start(DWORD cmd)
 }
 
 /* ================================================================ интерфейс */
-enum { ID_UP = 101, ID_DOWN, ID_BACK, ID_FILTER, ID_RELOAD, ID_LITE, ID_CAMAREA, ID_GO, NBTN = 8, ID_LOGIN = 201, ID_PASS };
+enum { ID_UP = 101, ID_DOWN, ID_BACK, ID_FILTER, ID_RELOAD, ID_LITE, ID_CAMAREA, ID_GO, NBTN = 8 };
 /* экраны: список; настройки (шестерёнка) и то, что открывается из них: страны, папка карт */
-enum { SC_MAIN, SC_SET, SC_CTY, SC_DIR, SC_NEW, SC_BAK };       /* SC_NEW - «Что нового» перед обновлением загрузчика, SC_BAK - удаление прежних версий карт */
+enum { SC_MAIN, SC_SET, SC_CTY, SC_DIR, SC_KB, SC_NEW, SC_BAK };       /* SC_KB - клавиатура для логина и пароля, SC_NEW - «Что нового» перед обновлением загрузчика, SC_BAK - удаление прежних версий карт */
 static int new_h;                   /* высота этого текста */
 static int g_scr, g_netbar;         /* g_netbar - полоса над списком: 1 - «Нет интернета», 2 - «Вышла новая версия» */
 static int g_info;
 static int bar_kind(void) { return g_scr != SC_MAIN || g_info ? 0 : g_offline ? 1 : g_updst == 2 && !g_auto && !g_relaunch && !(g_busy && (g_cmd == CMD_UPD || g_cmd == CMD_DOWNLOAD)) ? 2 : 0; }
 #define B(id) btn[(id) - ID_UP]
-static HWND btn[NBTN], ed[2];      /* ed - поля логина и пароля на экране настроек */
-static HFONT fName, fInfo, fBtn, fHdr, fEdit;
+static HWND btn[NBTN];
+static HFONT fName, fInfo, fBtn, fHdr;
 static RECT rcNet, rcList, rcHdr, rcStatus, rcBar, rcClose, rcInfo, rcMin, rcGear;
 /* окно «i» - сведения об устройстве поверх списка */
 static int g_info, info_off, ndi;
@@ -1489,9 +1489,8 @@ static void layout(HWND w)
     MoveWindow(btn[0], bx, top + g, bw / 2 - g, bh, TRUE);
     MoveWindow(btn[1], bx + bw / 2, top + g, bw / 2 - g, bh, TRUE);
     for (i = ID_FILTER; i <= ID_GO; i++) MoveWindow(B(i), bx, top + g + (i - ID_FILTER + 1) * (bh + g), bw - g, bh, TRUE);
-    /* «Готово» - на месте «Скачать», а на экране настроек вверху: снизу выезжает системная клавиатура */
-    MoveWindow(B(ID_BACK), bx, top + g + (g_scr == SC_SET ? 0 : g_scr >= SC_NEW ? ID_GO - ID_FILTER : ID_GO - ID_FILTER + 1) * (bh + g), bw - g, bh, TRUE);
-    for (i = 0; i < 2; i++) MoveWindow(ed[i], 16, top + i * RH + RH - 40, rcList.right - 32, 34, TRUE);
+    /* «Готово» - на месте «Скачать» */
+    MoveWindow(B(ID_BACK), bx, top + g + (g_scr >= SC_NEW ? ID_GO - ID_FILTER : ID_GO - ID_FILTER + 1) * (bh + g), bw - g, bh, TRUE);
     clamp();
 }
 static void update_filter_btn(void) { SetWindowTextW(B(ID_FILTER), g_only_sel ? T(L"Показать все", L"Show all", L"Alle zeigen") : T(L"Только отмеч.", L"Selected only", L"Nur markierte")); }
@@ -1510,42 +1509,6 @@ static WCHAR g_dirs[MAXDIRS][MAX_PATH];
 static short dcnt[MAXDIRS];
 static int ndirs, dsel = -1, g_dir_apply, g_dirpick;      /* g_dirpick - папок несколько или ни одной: показывать пункт «Папка карт» */
 static int dl_busy(void) { return g_busy && g_cmd == CMD_DOWNLOAD; }
-/* забрать логин и пароль из полей; сами значения в журнал не пишутся */
-static void set_commit(void)
-{
-    int i, ch = 0;
-    if (g_scr != SC_SET || dl_busy()) return;
-    for (i = 0; i < 2; i++) {
-        WCHAR t[130], *q = t; char u[128], *d = i ? g_oscpass : g_osclogin; int n;
-        t[0] = 0; GetWindowTextW(ed[i], t, 130);
-        if (!i) { while (*q == ' ') q++; for (n = wlen(q); n && q[n - 1] == ' '; ) { q[--n] = 0; ch = 2; } if (ch || q != t) { SetWindowTextW(ed[0], q); ch = 0; } }
-        w2utf8(u, q, sizeof u);
-        if (strcmp(u, d)) { afmt(d, 128, "%s", u); logw(L"настройки: %s OpenSpeedcam изменён", i ? L"пароль" : L"логин"); ch = 1; }
-    }
-    if (!ch) return;
-    save_settings();
-    if (!g_busy && g_list_ok) ready_status();
-}
-/* Системная клавиатура (SIP) появляется сама, когда нажимают на поле ввода; на всякий случай просим её и сами.
-   Окно загрузчика стоит «поверх всех» (иначе его закроет оболочка), поэтому следим, чтобы не заслонить клавиатуру. */
-#define SIP_TIMER 9         /* 1 и 8 заняты здесь, 7 - в nav.c (NAV_TIMER) */
-static void sip(int on)
-{
-#ifdef CGCE
-    typedef BOOL (WINAPI *Show_t)(DWORD); static Show_t show; static int init;
-    if (!init) { HINSTANCE m = GetModuleHandleW(L"coredll.dll"); init = 1; if (m) show = (Show_t)GetProcAddressW(m, L"SipShowIM"); }
-    if (show) show(on ? 1 : 0);
-#endif
-    if (on) SetTimer(g_wnd, SIP_TIMER, 400, 0); else KillTimer(g_wnd, SIP_TIMER);
-}
-static void sip_tick(void)
-{
-    static int nlog; HWND k = FindWindowW(L"SipWndClass", 0), o; RECT r; POINT p;
-    if (!k || !IsWindowVisible(k)) { if (!nlog) { nlog = 1; logw(L"системная клавиатура не показана (%s)", k ? L"окно скрыто" : L"окна нет"); } return; }
-    GetWindowRect(k, &r); p.x = (r.left + r.right) / 2; p.y = (r.top + r.bottom) / 2; o = WindowFromPoint(p);
-    if (nlog < 2) { nlog = 2; logw(L"системная клавиатура: %d,%d-%d,%d%s", (int)r.left, (int)r.top, (int)r.right, (int)r.bottom, o == g_wnd ? L", закрыта окном загрузчика" : L""); }
-    if (o == g_wnd || o == btn[0] || o == B(ID_BACK)) SetWindowPos(k, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-}
 /* Прежние версии карт в резервной папке. Камеры и недокачанные файлы (.part) сюда не входят */
 #define MAXBAK 100
 static char bak_f[MAXBAK][64]; static DWORD bak_kb[MAXBAK], bak_all; static int nbak;       /* bak_all - КБ, вместе с непоместившимися; nbak - всего */
@@ -1568,15 +1531,12 @@ static void bak_scan(void)
 static void show_scr(int scr)
 {
     int i;
-    if (g_scr == SC_SET) { SetFocus(g_wnd); set_commit(); }     /* убрать клавиатуру и сохранить введённое */
-    if (scr == SC_SET) for (i = 0; i < 2; i++) { WCHAR t[130]; utf82w(t, i ? g_oscpass : g_osclogin, 130); SetWindowTextW(ed[i], t); EnableWindow(ed[i], !dl_busy()); }
     if (scr == SC_SET || scr == SC_BAK) bak_scan();
     g_scr = scr; cty_off = 0; layout(g_wnd);
     for (i = ID_UP; i <= ID_GO; i++) {
-        int on = i == ID_BACK ? scr != SC_MAIN : i <= ID_DOWN ? scr != SC_SET : scr == SC_MAIN || (scr >= SC_NEW && i == ID_GO);
+        int on = i == ID_BACK ? scr != SC_MAIN && scr != SC_KB : i <= ID_DOWN ? scr != SC_SET && scr != SC_KB : scr == SC_MAIN || (scr >= SC_NEW && i == ID_GO);
         ShowWindow(B(i), on ? SW_SHOW : SW_HIDE);
     }
-    for (i = 0; i < 2; i++) ShowWindow(ed[i], scr == SC_SET ? SW_SHOW : SW_HIDE);
     SetWindowTextW(B(ID_BACK), scr == SC_BAK ? T(L"Отмена", L"Cancel", L"Abbrechen") : scr == SC_NEW ? T(L"Позже", L"Later", L"Später") : T(L"Готово", L"Done", L"Fertig")); update_go_btn();
     InvalidateRect(g_wnd, 0, FALSE);
 }
@@ -1885,8 +1845,112 @@ static void draw_dirs(HDC dc, HBRUSH white, HBRUSH selb, HPEN line, HPEN box, HP
     draw_scroll(dc, ndirs * RH, cty_off);
 }
 
+/* ---------------- клавиатура для логина и пароля: своя, потому что в системной нет русских букв */
+enum { K_SHIFT = 1, K_BKSP, K_SYM, K_CYR, K_CANCEL, K_OK, K_EYE, KB_MAX = 60 };
+static const WCHAR *const kb_rows[3][4] = {
+    { L"1234567890", L"qwertyuiop", L"asdfghjkl@", L"\1zxcvbnm.\2" },
+    { L"1234567890", L"йцукенгшщзхъ", L"фывапролджэё", L"\1ячсмитьбю.\2" },
+    { L"1234567890", L"!\"#$%&'()*", L"+,/:;<=>?@", L"~[\\]^`{|}\2" } };
+static WCHAR kb_text[130];
+static int kb_pass, kb_layer, kb_shift, kb_show, kb_down = -1;      /* kb_shift: 1 - на одну букву, 2 - до отмены; kb_down - нажатая клавиша */
+static WCHAR kb_case(WCHAR c)
+{
+    if (!kb_shift) return c;
+    if ((c >= 'a' && c <= 'z') || (c >= 0x430 && c <= 0x44F)) return (WCHAR)(c - 32);
+    return c == 0x451 ? 0x401 : c;
+}
+/* n-я клавиша: место и код; 0 - таких больше нет */
+static int kb_key(int n, RECT *r)
+{
+    static const unsigned char bw[7] = { 1, 1, 1, 1, 2, 2, 2 }, bc[7] = { K_SYM, K_CYR, '-', '_', ' ', K_CANCEL, K_OK };
+    int W = rcClose.right, top = rcList.top + 52, h = (rcStatus.bottom - 2 - top) / 5, row, i, x;
+    if (n == 0) { r->left = W - 126; r->right = W - 4; r->top = rcList.top + 4; r->bottom = top - 4; return kb_pass ? K_EYE : -1; }
+    n--;
+    for (row = 0; row < 4; row++) {
+        const WCHAR *s = kb_rows[kb_layer][row]; int k = wlen(s);
+        if (n < k) { r->left = W * n / k + 2; r->right = W * (n + 1) / k - 2; r->top = top + row * h + 2; r->bottom = top + (row + 1) * h - 2; return s[n]; }
+        n -= k;
+    }
+    if (n >= 7) return 0;
+    for (i = x = 0; i < n; i++) x += bw[i];
+    r->left = W * x / 10 + 2; r->right = W * (x + bw[n]) / 10 - 2; r->top = top + 4 * h + 2; r->bottom = top + 5 * h - 2;
+    return bc[n];
+}
+static void kb_open(int pass)
+{
+    int i;
+    if (set_locked()) return;
+    kb_pass = pass; kb_layer = kb_shift = kb_show = 0; kb_down = -1;
+    utf82w(kb_text, pass ? g_oscpass : g_osclogin, 130);
+    for (i = 0; kb_text[i]; i++) if (kb_text[i] >= 0x400 && kb_text[i] < 0x460) kb_layer = 1;      /* уже вписано по-русски - сразу русские буквы */
+    show_scr(SC_KB);
+}
+/* сохранить введённое; сами значения в журнал не пишутся */
+static void kb_save(void)
+{
+    WCHAR *q = kb_text; char u[128], *d = kb_pass ? g_oscpass : g_osclogin; int n;
+    if (!kb_pass) { while (*q == ' ') q++; for (n = wlen(q); n && q[n - 1] == ' '; ) q[--n] = 0; }
+    w2utf8(u, q, sizeof u); memset(kb_text, 0, sizeof kb_text);
+    if (!strcmp(u, d)) return;
+    afmt(d, 128, "%s", u); save_settings(); logw(L"настройки: %s OpenSpeedcam изменён", kb_pass ? L"пароль" : L"логин");
+    if (!g_busy && g_list_ok) ready_status();
+}
+static void kb_tap(int x, int y)
+{
+    RECT r; int i, c, n = wlen(kb_text);
+    for (i = 0; (c = kb_key(i, &r)) != 0; i++) if (x >= r.left - 2 && x < r.right + 2 && y >= r.top - 2 && y < r.bottom + 2) break;
+    if (c <= 0) return;
+    kb_down = i;
+    switch (c) {
+    case K_SHIFT: kb_shift = (kb_shift + 1) % 3; break;
+    case K_BKSP: if (n) kb_text[n - 1] = 0; break;
+    case K_SYM: kb_layer = kb_layer == 2 ? 0 : 2; kb_shift = 0; break;
+    case K_CYR: kb_layer = kb_layer == 1 ? 0 : 1; kb_shift = 0; break;
+    case K_EYE: kb_show = !kb_show; break;
+    case K_CANCEL: memset(kb_text, 0, sizeof kb_text); show_scr(SC_SET); return;
+    case K_OK: kb_save(); show_scr(SC_SET); return;
+    default:
+        if (n < KB_MAX) { kb_text[n] = kb_case((WCHAR)c); kb_text[n + 1] = 0; }
+        if (kb_shift == 1) kb_shift = 0;
+    }
+    InvalidateRect(g_wnd, 0, FALSE);
+}
+static void draw_kb(HDC dc, HBRUSH white, HPEN box)
+{
+    HBRUSH kb = CreateSolidBrush(RGB(250, 250, 250)), fb = CreateSolidBrush(RGB(208, 213, 219)), ob = CreateSolidBrush(RGB(0, 140, 60)), db = CreateSolidBrush(RGB(150, 190, 235));
+    HPEN ap = CreatePen(PS_SOLID, 3, RGB(40, 40, 40)); RECT r, f; int i, c, n = wlen(kb_text); WCHAR t[132];
+    f.left = 4; f.top = rcList.top + 4; f.right = rcClose.right - (kb_pass ? 132 : 4); f.bottom = rcList.top + 48;
+    FillRect(dc, &f, white);
+    SelectObject(dc, box); SelectObject(dc, GetStockObject(NULL_BRUSH)); Rectangle(dc, f.left, f.top, f.right, f.bottom);
+    if (kb_pass && !kb_show) { for (i = 0; i < n; i++) t[i] = '*'; t[n] = 0; } else wcpy(t, kb_text);
+    wcat(t, L"|");
+    SelectObject(dc, fName); SetTextColor(dc, RGB(0, 0, 0));
+    f.left += 10; f.right -= 10; r = f;
+    DrawTextW(dc, t, -1, &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+    DrawTextW(dc, t, -1, &f, (r.right > f.right ? DT_RIGHT : DT_LEFT) | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);      /* длинное - виден конец */
+    for (i = 0; (c = kb_key(i, &r)) != 0; i++) {
+        const WCHAR *l = t; int fn = c < ' ';
+        if (c < 0) continue;
+        FillRect(dc, &r, i == kb_down ? db : c == K_OK ? ob : c == K_SHIFT && kb_shift ? (kb_shift == 2 ? ob : db) : fn ? fb : kb);
+        t[0] = kb_case((WCHAR)c); t[1] = 0;
+        if (c == K_BKSP) {
+            POINT a[3]; int cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+            SelectObject(dc, ap); a[0].x = cx + 13; a[0].y = cy; a[1].x = cx - 13; a[1].y = cy; Polyline(dc, a, 2);
+            a[0].x = cx - 4; a[0].y = cy - 9; a[1].x = cx - 13; a[1].y = cy; a[2].x = cx - 4; a[2].y = cy + 9; Polyline(dc, a, 3);
+            continue;
+        }
+        if (c == K_SHIFT) l = L"Aa"; else if (c == K_SYM) l = kb_layer == 2 ? L"abc" : L"#+="; else if (c == K_CYR) l = kb_layer == 1 ? L"abc" : L"абв";
+        else if (c == K_CANCEL) l = T(L"Отмена", L"Cancel", L"Abbrechen"); else if (c == K_OK) l = T(L"Готово", L"Done", L"Fertig");
+        else if (c == K_EYE) l = kb_show ? T(L"Скрыть", L"Hide", L"Verbergen") : T(L"Показать", L"Show", L"Anzeigen"); else if (c == ' ') l = T(L"пробел", L"space", L"Leertaste");
+        SelectObject(dc, fn || c == ' ' ? fBtn : fName); SetTextColor(dc, c == K_OK || (c == K_SHIFT && kb_shift == 2) ? RGB(255, 255, 255) : c == ' ' ? RGB(130, 130, 130) : RGB(20, 20, 20));
+        DrawTextW(dc, l, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    SelectObject(dc, GetStockObject(BLACK_PEN)); SelectObject(dc, GetStockObject(NULL_BRUSH));
+    DeleteObject(kb); DeleteObject(fb); DeleteObject(ob); DeleteObject(db); DeleteObject(ap);
+}
+
 /* ---------------- настройки */
-enum { SET_LOGIN, SET_PASS, SET_DIR, SET_CTY, SET_BAK, SET_VER, SET_N };      /* поля ввода - вверху, чтобы их не закрыла клавиатура */
+enum { SET_LOGIN, SET_PASS, SET_DIR, SET_CTY, SET_BAK, SET_VER, SET_N };
 static int set_i(int row) { return row >= SET_DIR && !g_dirpick ? row + 1 : row; }      /* строка экрана -> пункт */
 static void set_tap(HWND w, int i)
 {
@@ -1897,12 +1961,12 @@ static void set_tap(HWND w, int i)
         if (dl_busy()) set_locked(); else if (g_updst == 2) show_scr(SC_NEW);
         else if (!(g_busy && (g_quiet || g_cmd == CMD_UPD))) { g_updst = 0; start(CMD_UPDCHK); refresh(); }
     }
-    else if (i == SET_LOGIN || i == SET_PASS) { if (!dl_busy()) SetFocus(ed[i]); }
+    else if (i == SET_LOGIN || i == SET_PASS) kb_open(i == SET_PASS);
 }
 static void gear_tap(HWND w)        /* шестерёнка: открыть настройки, а из них - сразу к списку */
 {
     if (g_info) info_toggle(w);
-    if (g_scr == SC_CTY) { g_cty_first = 0; cty_close(); } else if (g_scr == SC_DIR) dir_close();
+    if (g_scr == SC_CTY) { g_cty_first = 0; cty_close(); } else if (g_scr == SC_DIR) dir_close(); else if (g_scr == SC_KB) kb_save();
     if (g_scr == SC_MAIN) dir_find();       /* карту памяти или флешку могли вставить только что */
     show_scr(g_scr == SC_MAIN ? SC_SET : SC_MAIN);
 }
@@ -1913,15 +1977,13 @@ static void draw_set(HDC dc, HBRUSH white, HPEN line)
     for (row = 0; (i = set_i(row)) < SET_N; row++) {
         int y = rcList.top + row * RH, off = 0; const WCHAR *h;
         v[0] = 0;
-        if (i <= SET_PASS) {        /* подпись; само поле - окно ed[i] */
-            h = i == SET_PASS ? T(L"Пароль OpenSpeedcam (хранится в ini открытым текстом)", L"OpenSpeedcam password (stored in the ini as plain text)", L"OpenSpeedcam-Passwort (steht unverschlüsselt in der ini)")
-                : T(L"Логин OpenSpeedcam (пусто - камеры только России, по ссылке)", L"OpenSpeedcam login (empty - cameras for Russia only, by link)", L"OpenSpeedcam-Login (leer - Blitzer nur für Russland, per Link)");
-            SelectObject(dc, fInfo); SetTextColor(dc, dl_busy() ? RGB(150, 150, 150) : RGB(60, 60, 60));
-            r.left = 16; r.top = y + 2; r.right = rcList.right - 10; r.bottom = y + RH - 40; DrawTextW(dc, h, -1, &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
-            SelectObject(dc, line); pt[0].x = 0; pt[0].y = y + RH - 1; pt[1].x = rcList.right; pt[1].y = y + RH - 1; Polyline(dc, pt, 2);
-            continue;
+        if (i <= SET_PASS) {
+            h = i == SET_PASS ? T(L"Пароль OpenSpeedcam", L"OpenSpeedcam password", L"OpenSpeedcam-Passwort")
+                : T(L"Логин OpenSpeedcam", L"OpenSpeedcam login", L"OpenSpeedcam-Login");
+            if (i == SET_LOGIN) utf82w(v, g_osclogin, 130); else if (g_oscpass[0]) wcpy(v, L"********");      /* длину пароля не показываем */
+            if (!v[0]) wcpy(v, i == SET_PASS ? T(L"не заполнен", L"empty", L"leer") : T(L"не заполнен - камеры только России, по ссылке", L"empty - cameras for Russia only, by link", L"leer - Blitzer nur für Russland, per Link"));
         }
-        if (i == SET_DIR) { h = T(L"Папка карт", L"Map folder", L"Kartenordner"); if (g_mapsdir[0]) wcpy(v, g_mapsdir); else { wcpy(v, T(L"не найдена", L"not found", L"nicht gefunden")); off = 1; } }
+        else if (i == SET_DIR) { h = T(L"Папка карт", L"Map folder", L"Kartenordner"); if (g_mapsdir[0]) wcpy(v, g_mapsdir); else { wcpy(v, T(L"не найдена", L"not found", L"nicht gefunden")); off = 1; } }
         else if (i == SET_VER) {
             h = T(L"Версия программы", L"Program version", L"Programmversion");
             if (g_updst == 2) wfmt(v, 200, T(L"%s, вышла %a: нажмите, чтобы посмотреть и обновить", L"%s, version %a is out: tap to see and update", L"%s, neu: %a - zum Ansehen und Aktualisieren tippen"), APP_VER, g_upd.ver);
@@ -2084,6 +2146,7 @@ static void draw(HDC dc, int W, int H)
     if (nlite) { WCHAR u[100]; wfmt(u, 100, T(L", оптимизировать %d", L", to optimize %d", L", zu optimieren %d"), nlite); wcat(hd, u); }
     if (g_info) { draw_info(dc, white, line); goto list_done; }
     if (g_scr == SC_SET) { draw_set(dc, white, line); goto list_done; }
+    if (g_scr == SC_KB) goto list_done;
     if (g_scr == SC_NEW) { cty_clamp(); draw_new(dc, white); goto list_done; }
     if (g_scr == SC_BAK) { cty_clamp(); draw_bak(dc, white); goto list_done; }
     if (g_cpick) { cty_clamp(); draw_cty(dc, white, selb, line, box, tick); goto list_done; }
@@ -2137,6 +2200,7 @@ list_done:
     if (g_scr == SC_SET) wcpy(hd, dl_busy() ? T(L"Настройки: идёт загрузка, изменить можно после неё или после «Стоп»", L"Settings: locked until the download ends or is stopped", L"Einstellungen: gesperrt, bis der Download endet oder gestoppt wird") : T(L"Настройки", L"Settings", L"Einstellungen"));
     else if (g_scr == SC_NEW) wfmt(hd, 600, T(L"Новая версия загрузчика: %a, у вас %s", L"New downloader version: %a, you have %s", L"Neue Downloader-Version: %a, installiert: %s"), g_upd.ver, APP_VER);
     else if (g_scr == SC_BAK) wfmt(hd, 600, T(L"Удалить прежние версии карт: %d, %d МБ?", L"Delete previous map versions: %d, %d MB?", L"Frühere Kartenversionen löschen: %d, %d MB?"), nbak, BAK_MB(bak_all));
+    else if (g_scr == SC_KB) wcpy(hd, kb_pass ? T(L"Пароль на openspeedcam.net (хранится в ini открытым текстом)", L"Password for openspeedcam.net (stored in the ini as plain text)", L"Passwort für openspeedcam.net (unverschlüsselt in der ini)") : T(L"Логин на openspeedcam.net", L"Login for openspeedcam.net", L"Login für openspeedcam.net"));
     else if (g_scr == SC_DIR) wcpy(hd, T(L"Где лежат карты навигатора", L"Where the navigator keeps its maps", L"Wo die Karten des Navigators liegen"));
     if (g_cpick) wcpy(hd, T(L"Отметьте страны, карты которых нужны, и нажмите «Готово»", L"Select the countries you need, then press \"Done\"", L"Benötigte Länder markieren und \"Fertig\" drücken"));
     SelectObject(dc, fHdr); SetTextColor(dc, RGB(40, 40, 40));
@@ -2190,6 +2254,7 @@ list_done:
         DeleteObject(ib); DeleteObject(wb);
     }
     LeaveCriticalSection(&lock);
+    if (g_scr == SC_KB) { draw_kb(dc, white, box); goto done; }
     /* строка состояния и прогресс */
     SelectObject(dc, fHdr); SetTextColor(dc, RGB(30, 30, 30));
     r = rcStatus; r.left += 8; if (g_progress < 0) r.right = W - 8;       /* полосы прогресса нет - её место тоже под текст */
@@ -2207,6 +2272,7 @@ list_done:
         FillRect(dc, &f, pb); DeleteObject(pb);
         Rectangle(dc, rcBar.left, rcBar.top, rcBar.right, rcBar.bottom);
     }
+done:
     DeleteObject(bg); DeleteObject(white); DeleteObject(selb); DeleteObject(line); DeleteObject(box); DeleteObject(tick);
 }
 
@@ -2227,16 +2293,12 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
     switch (m) {
     case WM_CREATE: {
         int i;
-        fName = mkfont(22, 1); fInfo = mkfont(17, 0); fBtn = mkfont(18, 1); fHdr = mkfont(16, 0); fSec = mkfont(17, 1); fEdit = mkfont(22, 0);
+        fName = mkfont(22, 1); fInfo = mkfont(17, 0); fBtn = mkfont(18, 1); fHdr = mkfont(16, 0); fSec = mkfont(17, 1);
         for (i = 0; i < NBTN; i++) {
             btn[i] = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 10, 10, w, (HMENU)(uintptr_t)(ID_UP + i), 0, 0);
             SendMessageW(btn[i], WM_SETFONT, (WPARAM)fBtn, TRUE);
         }
         g_gobtn = B(ID_GO);
-        for (i = 0; i < 2; i++) {      /* обычные поля ввода: нажатие на них вызывает системную клавиатуру */
-            ed[i] = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_BORDER | ES_AUTOHSCROLL, 0, 0, 10, 10, w, (HMENU)(uintptr_t)(ID_LOGIN + i), 0, 0);
-            SendMessageW(ed[i], WM_SETFONT, (WPARAM)fEdit, TRUE); SendMessageW(ed[i], EM_LIMITTEXT, 60, 0);
-        }
         update_btns();
         ShowWindow(B(ID_BACK), SW_HIDE);
         return 0;
@@ -2257,7 +2319,6 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
     case WM_REFRESH: if (g_netbar != bar_kind()) layout(w); InvalidateRect(w, 0, FALSE); return 0;
     case WM_TIMER:
         if (wp == 8) { static int n; if (++n == 3) upd_clean(); stall_check(); net_watch(); return 0; }
-        if (wp == SIP_TIMER) { sip_tick(); return 0; }
         if (g_info) { info_sample(); InvalidateRect(w, &rcList, FALSE); }
         return 0;
     case WM_WORKDONE: {
@@ -2267,7 +2328,6 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (g_cty_apply && !g_busy) { g_cty_apply = 0; cty_apply(); return 0; }
         if (g_resort) { EnterCriticalSection(&lock); sort_rows(); LeaveCriticalSection(&lock); }
         update_go_btn(); if (g_netbar != bar_kind()) layout(w);
-        if (g_scr == SC_SET) { EnableWindow(ed[0], TRUE); EnableWindow(ed[1], TRUE); }      /* скачивание кончилось */
         InvalidateRect(w, 0, FALSE);
         if (g_auto) { if (wp == CMD_LIST) start(CMD_DOWNLOAD); else PostMessageW(w, WM_CLOSE, 0, 0); }
         else if (next && !g_busy) start(next);
@@ -2280,7 +2340,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         if (x >= rcInfo.left && x < rcInfo.right && y < rcInfo.bottom) { if (g_scr) gear_tap(w); info_toggle(w); return 0; }
         if (x >= rcGear.left && x < rcGear.right && y < rcGear.bottom) { gear_tap(w); return 0; }
         if (g_netbar == 2 && x < rcNet.right && y >= rcNet.top && y < rcNet.bottom) { show_scr(SC_NEW); return 0; }
-        if (g_scr == SC_SET) SetFocus(w);          /* нажали мимо поля - клавиатура больше не нужна */
+        if (g_scr == SC_KB) { kb_tap(x, y); return 0; }
         if (x < rcList.right && y >= rcList.top && y < rcList.bottom) { pressed = 1; dragging = 0; drag_y = y; drag_off = g_info ? info_off : g_scr ? cty_off : offset; SetCapture(w); }
         return 0;
     }
@@ -2295,6 +2355,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_LBUTTONUP:
+        if (kb_down >= 0) { kb_down = -1; if (g_scr == SC_KB) InvalidateRect(w, 0, FALSE); }
         if (pressed) {
             int y = (short)((lp >> 16) & 0xFFFF);
             ReleaseCapture(); pressed = 0;
@@ -2322,10 +2383,6 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_COMMAND:
-        if ((wp & 0xFFFF) == ID_LOGIN || (wp & 0xFFFF) == ID_PASS) {
-            if (wp >> 16 == EN_SETFOCUS) sip(1); else if (wp >> 16 == EN_KILLFOCUS) { sip(0); set_commit(); }
-            return 0;
-        }
         switch (wp & 0xFFFF) {
         case ID_BACK: if (g_scr == SC_CTY) cty_close(); else if (g_scr == SC_DIR) dir_close(); else show_scr(g_scr == SC_BAK ? SC_SET : SC_MAIN); break;
         case ID_UP:
@@ -2355,7 +2412,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     case WM_CLOSE: {
         int i;
-        if (g_scr == SC_SET) { SetFocus(w); set_commit(); }
+        if (g_scr == SC_KB) kb_save();
         if (g_busy) { g_stop = 1; net_abort(); for (i = 0; i < 30 && g_busy; i++) Sleep(100); }
         if (g_info) KillTimer(w, 1);
         if (g_scr == SC_DIR || g_dir_apply) dir_apply(0);
@@ -2424,12 +2481,7 @@ static int app_main(HINSTANCE inst, const WCHAR *cmd)
     status(T(L"Папка карт: %s", L"Map folder: %s", L"Kartenordner: %s"), g_mapsdir[0] ? g_mapsdir : T(L"не найдена", L"not found", L"nicht gefunden"));
     start(CMD_LIST);
     if (fresh && g_lang && !g_auto) { g_cty_first = 1; cty_open(g_wnd); }      /* карт ещё нет и язык не русский: Россия, скорее всего, не нужна - сразу спросить страны */
-    while (GetMessageW(&msg, 0, 0, 0)) {
-        if ((msg.message == WM_KEYDOWN || msg.message == WM_CHAR) && msg.wParam == 13 && (msg.hwnd == ed[0] || msg.hwnd == ed[1])) {       /* Enter: из логина - в пароль, из пароля - убрать клавиатуру */
-            if (msg.message == WM_KEYDOWN) SetFocus(msg.hwnd == ed[0] ? ed[1] : g_wnd);
-            continue;
-        }
-        TranslateMessage(&msg); DispatchMessageW(&msg); }
+    while (GetMessageW(&msg, 0, 0, 0)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     logw(L"выход");
     if (g_relaunch) {
         nav_end(g_nav, g_mapsdir, 0);           /* навигатор вернёт уже новая версия */

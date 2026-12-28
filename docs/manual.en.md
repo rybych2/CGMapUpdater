@@ -28,7 +28,7 @@
 6. Press "Download" and wait for the result at the bottom of the window.
 7. Close the downloader with the red cross. CityGuide starts by itself, already with the new maps.
 
-Starting the downloader from CityGuide has been tested only with the stock shell of the head unit. With custom shells it is not guaranteed: close CityGuide and start `CGMapUpdater.exe` from the CityGuide folder separately, through a launcher or the engineering menu.
+Starting the downloader from CityGuide has been tested with the stock shell of the head unit and with VestaHome. With other custom shells it is not guaranteed: close CityGuide and start `CGMapUpdater.exe` from the CityGuide folder separately, through a launcher or the engineering menu.
 
 ## Speed cameras and the OpenSpeedcam account
 
@@ -36,7 +36,7 @@ The camera database comes from [openspeedcam.net](https://openspeedcam.net). To 
 
 1. Register at [openspeedcam.net](https://openspeedcam.net) on a phone or a computer.
 2. In the downloader tap the gear icon.
-3. Tap the "OpenSpeedcam login" field and enter the login, then enter the password the same way. The keyboard appears by itself. What you typed is saved when you leave the field.
+3. Tap "OpenSpeedcam login", type the login on the on-screen keyboard and press "Done". Enter the password the same way: it is hidden by asterisks, press "Show" to see it. The "абв" key switches to Russian letters, "#+=" to symbols.
 4. Go back to the list, select the first row, "Speed cameras", and press "Download".
 
 If the camera row says "OSC" after downloading, the sign-in worked. If it says "wrong login or password", check them in the settings.

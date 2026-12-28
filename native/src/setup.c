@@ -25,7 +25,7 @@
 #define STOCK_UPD L"\\ResidentFlash\\CityGuide\\updater.exe"
 /* Номер установщика - свой. Номер загрузчика (APP_VER в plat.h) поднимаем, только когда меняется сам загрузчик:
    иначе всем предложится обновление, в котором ничего нового. */
-#define SETUP_VER L"2.9.6"
+#define SETUP_VER L"2.9.7"
 #define LANGPACK L"LangPack800x480.rsr"
 #define LOADER L"CGMapUpdater.exe"
 #define ID_B0 200

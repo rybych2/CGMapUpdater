@@ -17,8 +17,8 @@ def waitfor(f,t=8):
         if f(): return True
         time.sleep(.05)
     return False
-class GTI(C.Structure): _fields_=[('cb',W.DWORD),('fl',W.DWORD),('a',W.HWND),('f',W.HWND),('c',W.HWND),('m',W.HWND),('s',W.HWND),('r',W.HWND),('rc',W.RECT)]
 u.GetWindowThreadProcessId.argtypes=[W.HWND,C.c_void_p]; u.SendMessageW.argtypes=[W.HWND,W.UINT,W.WPARAM,C.c_void_p]
+LAY=[['1234567890','qwertyuiop','asdfghjkl@','\1zxcvbnm.\2'],['1234567890','йцукенгшщзхъ','фывапролджэё','\1ячсмитьбю.\2'],['1234567890','!"#$%&\'()*','+,/:;<=>?@','~[\\]^`{|}\2']]
 small=lambda n:random.Random(n).randbytes(20000)
 REAL=open(real,'rb').read(); SM=os.path.getsize(real)
 ROOT={'RU':['RU-ROS','RU-MOS','RU-OVRV'],'CZ':['CZ-PL','CZ-OVRV'],'RS':['RS-C-L','RS-OVRV','RS-OVRV-L'],'SK':['SK-W','SK-OVRV'],'HR-FULL':0,'ZZ-FULL':0,'QQ':['QQ-1','QQ-OVRV']}
@@ -89,15 +89,25 @@ class App:
     def cty(s):                                 # открыть выбор стран / закрыть его и вернуться к списку
         if s.vis(BACK): s.cmd(BACK); s.vis(BACK) and s.cmd(BACK)
         else: s.gear(); s.item(S_CTY)
-    def ed(s,i): return u.GetDlgItem(s.w(),201+i)
-    def edt(s,i): t=C.create_unicode_buffer(200); u.SendMessageW(s.ed(i),0xD,200,C.cast(t,C.c_void_p)); return t.value
-    def typ(s,i,t,clear=True):                  # ткнуть в поле и набрать, как это делает системная клавиатура
-        u.PostMessageW(s.ed(i),0x201,1,10<<16|300); u.PostMessageW(s.ed(i),0x202,0,10<<16|300); time.sleep(.15)
-        if clear: u.SendMessageW(s.ed(i),0xB1,0,C.c_void_p(-1))
-        for ch in t: u.PostMessageW(s.ed(i),0x102,ord(ch),0)
-        time.sleep(.25)
-    def enter(s,i): u.PostMessageW(s.ed(i),0x100,13,0); u.PostMessageW(s.ed(i),0x102,13,0); time.sleep(.25)
-    def focus(s): g=GTI(); g.cb=C.sizeof(g); u.GetGUIThreadInfo(u.GetWindowThreadProcessId(s.w(),None),C.byref(g)); return next((i for i in(0,1) if g.f==s.ed(i)),None)
+    def key(s,ch):                              # клавиша нашей клавиатуры по её раскладке
+        r=W.RECT(); u.GetClientRect(s.w(),C.byref(r)); w=r.right; top=92; h=(r.bottom-2-top)//5
+        F={'sym':(0,1),'cyr':(1,2),'-':(2,3),'_':(3,4),' ':(4,6),'cancel':(6,8),'ok':(8,10)}
+        if ch=='eye': return s.click(w-60,60)
+        if ch in F:
+            if ch in('sym','cyr'): s.lay=0 if s.lay==2-(ch=='cyr') else 2-(ch=='cyr')
+            a,b=F[ch]; return s.click(w*(a+b)/20,top+4.5*h,.05)
+        for y,row in enumerate(LAY[s.lay]):
+            if ch in row: return s.click(w*(2*row.index(ch)+1)/(2*len(row)),top+(y+.5)*h,.05)
+        raise KeyError(ch)
+    def typ(s,t,lay=0):                         # набрать на открытой клавиатуре; lay - с какой раскладкой она открылась
+        s.lay=lay
+        for ch in t:
+            low=ch.lower()
+            if low not in '-_ ' and not any(low in r for r in LAY[s.lay]):
+                want=next(i for i in(0,1,2) if any(low in r for r in LAY[i]))
+                s.key({1:'cyr',2:'sym'}.get(want) or ('cyr' if s.lay==1 else 'sym'))
+            if ch!=low: s.key('\1')
+            s.key(low)
     def tap(s,row):                             # строка списка; прокрутка - кнопкой «Вниз»
         r=W.RECT(); u.GetClientRect(s.w(),C.byref(r)); H=r.bottom-84
         for _ in range(6): u.PostMessageW(s.w(),0x111,UP,0); time.sleep(.03)      # между нажатиями окно перерисовывается, как на магнитоле
@@ -136,25 +146,19 @@ if case('немецкий'):
 if case('настройки'):
     I='version=28\r\ncountries=RU,CZ\r\ncamurl=-\r\nselected=CAM,\r\n'; I2=40+2*64+30
     a=App('s',I,['RU-ROS']); os.makedirs(a.d+'/CGMaps'); [open(a.d+'/CGMaps/%s-OSM.cgnet'%c,'wb').write(a.srv.data[c]) for c in('CZ-PL','RU-MOS')]
-    a.run(); a.seen('(RU,CZ)'); a.shot('s0'); fields=lambda:[bool(u.IsWindowVisible(a.ed(i))) for i in(0,1)]; chk('в списке полей ввода нет',fields()==[False]*2)
-    a.gear(); chk('настройки открыты, поля видны',a.vis(BACK) and not a.vis(GO) and not a.vis(UP) and fields()==[True]*2); a.shot('s1'); a.gear(); chk('шестерёнка закрывает',a.vis(GO) and fields()==[False]*2); a.gear()
-    a.item(S_DIR); chk('папки: есть прокрутка и «Готово», полей нет',a.vis(UP) and a.vis(BACK) and fields()==[False]*2); a.click(100,40+64+30,.2); a.shot('s3'); a.mark(); a.cmd(BACK); chk('папка сменилась',a.seen('Папка карт: ') and a.ini()['mapsdir'].endswith('\\s\\CGMaps'),a.ini()['mapsdir'])
+    a.run(); a.seen('(RU,CZ)'); a.shot('s0')
+    a.gear(); chk('настройки открыты',a.vis(BACK) and not a.vis(GO) and not a.vis(UP)); a.shot('s1'); a.gear(); chk('шестерёнка закрывает',a.vis(GO) and not a.vis(BACK)); a.gear()
+    a.item(S_DIR); chk('папки: есть прокрутка и «Готово»',a.vis(UP) and a.vis(BACK)); a.click(100,40+64+30,.2); a.shot('s3'); a.mark(); a.cmd(BACK); chk('папка сменилась',a.seen('Папка карт: ') and a.ini()['mapsdir'].endswith('\\s\\CGMaps'),a.ini()['mapsdir'])
     P='aB3 #;%&=~]|"Ёжz\\/'; val=lambda k:a.ini()[k].rstrip('\r'); chk('галочки целы',a.sel()=={'CAM'},a.sel())
-    a.typ(0,'  Test.User_1@mail-x '); chk('фокус в логине',a.focus()==0,a.focus()); a.shot('s5'); a.enter(0); chk('Enter ведёт в пароль, логин сохранён без пробелов',a.focus()==1 and val('osclogin')=='Test.User_1@mail-x',(a.focus(),val('osclogin'))); a.typ(1,P); chk('пароль виден',a.edt(1)==P); a.shot('s7'); a.enter(1); chk('Enter в пароле убирает фокус и сохраняет',a.focus() is None and val('oscpassword')==P,a.focus())
-    chk('в журнале пароля и логина нет',P not in a.log() and 'Test.User' not in a.log()); a.typ(0,'2',False); a.click(500,400,.2); chk('нажатие мимо поля сохраняет',a.focus() is None and '2' in val('osclogin') and len(val('osclogin'))==19,(a.focus(),val('osclogin'))); a.typ(0,'user3'); a.gear(); chk('шестерёнка сохраняет',val('osclogin')=='user3' and a.vis(GO)); a.gear(); chk('поля заполнены',a.edt(0)=='user3' and a.edt(1)==P)
-    a.typ(1,'q'*70); a.cmd(BACK); chk('«Готово» сохраняет, не длиннее 60',val('oscpassword')=='q'*60 and a.vis(GO),len(val('oscpassword'))); a.gear(); a.typ(0,'user4'); a.close(); chk('крестик сохраняет',val('osclogin')=='user4'); a.run(); a.seen('(RU,CZ)'); a.gear(); chk('после перезапуска на месте',a.edt(0)=='user4')
-    a.typ(0,'\b'); a.cmd(BACK); chk('логин можно стереть',val('osclogin')=='',val('osclogin')); a.gear(); a.item(S_DIR); a.click(100,40+64+30,.2); a.close(); chk('крестик сохраняет выбранную папку',a.ini()['mapsdir'].endswith('CityGuide\\CGMaps'),a.ini()['mapsdir'])
-    # поддельная системная клавиатура под окном загрузчика: должна оказаться над ним
-    a.run(); a.seen('(RU,CZ)'); a.gear(); r=W.RECT(); u.GetWindowRect(W.HWND(a.w()),C.byref(r)); k32=C.WinDLL('kernel32'); WP=C.WINFUNCTYPE(C.c_ssize_t,W.HWND,W.UINT,W.WPARAM,W.LPARAM)
-    class WC(C.Structure): _fields_=[('style',W.UINT),('proc',WP),('a',C.c_int),('b',C.c_int),('inst',W.HANDLE),('icon',W.HANDLE),('cur',W.HANDLE),('br',W.HANDLE),('menu',W.LPCWSTR),('name',W.LPCWSTR)]
-    u.DefWindowProcW.argtypes=[W.HWND,W.UINT,W.WPARAM,W.LPARAM]; u.DefWindowProcW.restype=C.c_ssize_t; pr=WP(lambda h,m,w,l:u.DefWindowProcW(h,m,w,l)); ready=threading.Event(); K={}
-    def sipwin():
-        c=WC(); c.proc=pr; c.name='SipWndClass'; c.br=6; u.RegisterClassW(C.byref(c)); u.CreateWindowExW.restype=W.HWND
-        K['h']=u.CreateWindowExW(0x08000000,'SipWndClass','',C.c_uint(0x90000000),r.left+150,r.bottom-180,500,170,None,None,None,None); u.SetWindowPos(W.HWND(K['h']),W.HWND(1),0,0,0,0,0x13); ready.set(); m=W.MSG()
-        while u.GetMessageW(C.byref(m),None,0,0)>0: u.DispatchMessageW(C.byref(m))
-    threading.Thread(target=sipwin,daemon=True).start(); ready.wait(5); u.WindowFromPoint.restype=W.HWND; u.WindowFromPoint.argtypes=[W.POINT]; top=lambda:u.WindowFromPoint(W.POINT(r.left+400,r.bottom-90)); chk('клавиатура сначала под окном',top()!=K['h']); a.typ(0,'x'); chk('поднята над окном',waitfor(lambda:top()==K['h'],3),(top(),K,a.w(),a.focus(),a.log()[-300:])); chk('поле ввода ею не закрыто',r.bottom-180>r.top+30+40+2*64); a.close()
+    a.item(S_LOGIN); chk('на клавиатуре кнопок окна нет',not any(a.vis(i) for i in range(UP,GO+1))); a.typ('  Test.User_1@mail-x '); a.shot('s5'); a.key('ok'); chk('логин сохранён без пробелов по краям',val('osclogin')=='Test.User_1@mail-x' and a.vis(BACK),val('osclogin')); a.shot('s6')
+    a.item(S_PASS); a.typ(P); a.shot('s7'); a.key('eye'); a.shot('s7b'); a.key('eye'); a.shot('s7c'); im=lambda n:open('%s/%s.png'%(base,n),'rb').read(); chk('«Показать» открывает пароль и снова скрывает',im('s7')==im('s7c')!=im('s7b')); a.key('ok'); a.shot('s7d'); chk('пароль с любыми знаками',val('oscpassword')==P,len(val('oscpassword'))); chk('в журнале пароля и логина нет',P not in a.log() and 'Test.User' not in a.log())
+    a.item(S_LOGIN); a.typ('zzz'); a.key('cancel'); chk('отмена ничего не меняет',val('osclogin')=='Test.User_1@mail-x'); a.item(S_LOGIN); a.typ('2'); a.gear(); chk('шестерёнка сохраняет',val('osclogin')=='Test.User_1@mail-x2' and a.vis(BACK)==False,val('osclogin')); a.gear()
+    a.item(S_LOGIN); a.lay=0; [a.key('\2') for _ in range(30)]; a.key('ok'); chk('логин можно стереть',val('osclogin')=='',val('osclogin')); a.shot('s8')
+    R='Вася Ёжиков-1'; a.item(S_LOGIN); a.typ(R); a.shot('s9'); a.close(); chk('русский логин, крестик сохраняет',val('osclogin')==R,val('osclogin')); a.run(); a.seen('(RU,CZ)'); a.gear(); a.item(S_LOGIN); a.typ('я',1); a.key('ok'); chk('после перезапуска на месте, сразу русские буквы',val('osclogin')==R+'я',val('osclogin'))
+    a.item(S_PASS); a.typ('Щ'*70,1); a.key('ok'); chk('не длиннее 60, русские буквы целы',val('oscpassword')==P+'Щ'*(60-len(P)),len(val('oscpassword')))
+    a.item(S_DIR); a.click(100,40+64+30,.2); a.close(); chk('крестик сохраняет выбранную папку',a.ini()['mapsdir'].endswith('CityGuide\\CGMaps'),a.ini()['mapsdir'])
     s=Srv(); s.delay=1.5; a=App('s_2',I,['RU-ROS'],srv=s); os.makedirs(a.d+'/CGMaps'); open(a.d+'/CGMaps/CZ-PL-OSM.cgnet','wb').write(b'x'); a.run(); a.gear(); a.item(S_DIR); a.click(100,40+64+30,.2); s.delay=0; a.mark(); a.cmd(BACK); chk('папка меняется и во время загрузки списка',a.seen('(RU,CZ)',10) and a.ini()['mapsdir'].endswith('s_2\\CGMaps'),a.log()[a.pos:]); a.close()
-    s=Srv(); s.slow=.3; a=App('s_3','version=28\r\ncountries=CZ\r\ncamurl=-\r\nosclogin=keep\r\nselected=CZ-PL,\r\n',srv=s); a.run(); a.seen('(CZ)'); a.seen('Карт к загрузке'); time.sleep(.3); a.cmd(GO); time.sleep(.5); a.gear(); a.mark(); chk('при скачивании поля закрыты',not u.IsWindowEnabled(W.HWND(a.ed(0))) and not u.IsWindowEnabled(W.HWND(a.ed(1)))); a.item(S_DIR); chk('и папка тоже',a.seen('сначала нажмите «Стоп»') and fields()==[True]*2,a.log()[a.pos:]); a.shot('s10'); chk('после скачивания поля открываются',waitfor(lambda:u.IsWindowEnabled(W.HWND(a.ed(0))),20)); a.close(); chk('логин цел',val('osclogin')=='keep')
+    s=Srv(); s.slow=.3; a=App('s_3','version=28\r\ncountries=CZ\r\ncamurl=-\r\nosclogin=keep\r\nselected=CZ-PL,\r\n',srv=s); a.run(); a.seen('(CZ)'); a.seen('Карт к загрузке'); time.sleep(.3); a.cmd(GO); time.sleep(.5); a.gear(); a.mark(); a.item(S_LOGIN); chk('при скачивании клавиатура не открывается',a.seen('сначала нажмите «Стоп»') and a.vis(BACK),a.log()[a.pos:]); a.mark(); a.item(S_DIR); chk('и папка тоже',a.seen('сначала нажмите «Стоп»') and a.vis(BACK),a.log()[a.pos:]); a.shot('s10'); chk('после скачивания клавиатура открывается',waitfor(lambda:(a.item(S_LOGIN),not a.vis(BACK))[1],20)); a.close(); chk('логин цел',val('osclogin')=='keep')
 if case('медленная связь'):
     s=Srv(); s.delay=2; a=App('d','version=28\r\ncountries=RU\r\ncamurl=-\r\nselected=CAM,\r\n',srv=s); a.run(); a.cty(); o=order({'RU'}); a.rows=len(o); a.tap(o.index('CZ')); a.mark(); s.delay=0; a.cty(); chk('старая загрузка прервана, новая сделана',a.seen('(RU,CZ)',12),a.log()[a.pos:]); chk('ini',a.ini()['countries']=='RU,CZ'); a.close()
     s=Srv(); s.slow=.3; a=App('d2','version=28\r\ncountries=CZ\r\ncamurl=-\r\nselected=CZ-PL,\r\n',srv=s); a.run(); a.seen('(CZ)'); time.sleep(4); a.mark(); a.cmd(GO); a.seen('качаю'); a.cty(); chk('при скачивании выбор закрыт',a.seen('сначала нажмите «Стоп»') and not a.vis(UP),a.log()[a.pos:]); a.close()
@@ -172,18 +176,20 @@ if case('язык'):
 if case('камеры'):                       # поддельный OpenSpeedcam: вход тестовый, отвечает строками PocketGis
     class Osc:
         def __init__(s,pts):
-            s.asked=[]; me=s
+            s.asked=[]; s.auth=[]; me=s
             class H(http.server.BaseHTTPRequestHandler):
                 protocol_version='HTTP/1.1'
                 def log_message(q,*a): pass
                 def do_POST(q):
                     d=json.loads(q.rfile.read(int(q.headers['Content-Length']))); b=b'{}'
+                    if 'login' in q.path: me.auth.append((d['login'],d['password']))
                     if 'export' in q.path: me.asked.append(d['country']); b=('IDX,X,Y,TYPE,SPEED,DIRTYPE,DIRECTION,DISTANCE\r\n'+''.join('%d,%s,%s,1,50,1,90,300\r\n'%(n,x,y) for n,(c,x,y) in enumerate(pts) if c in d['country'])).encode()
                     q.send_response(200); q.send_header('Content-Length',str(len(b))); q.end_headers(); q.wfile.write(b)
             s.srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),H); s.srv.daemon_threads=True; threading.Thread(target=s.srv.serve_forever,daemon=True).start(); os.environ['CGTEST_OSC']='http://127.0.0.1:%d'%s.srv.server_address[1]
     IN='osclogin=test\r\noscpassword=test\r\n'; bkm=lambda a:open(a.m+'/SpeedCam.bkm','rb').read()
     def go(n,cty,sel,pts=(),maps=(),ini=IN): o=Osc(list(pts)); a=App(n,'version=28\r\ncountries=%s\r\nselected=CAM,%s\r\n%s'%(cty,sel,ini),['SpeedCam.bkm',*maps]); a.run('/auto'); return o.asked,a,a.log()[-700:]
     q,a,L=go('g','RU,SK','SK-W,',ini=''); chk('без входа: объяснение, российская ссылка не берётся, файл цел',not q and 'без входа на OpenSpeedcam' in L and 'по ссылке' not in L and bkm(a)==b'old',L); a.run(); time.sleep(.6); a.shot('g2'); a.close()
+    o=Osc([]); a=App('ru','version=28\r\ncountries=SK\r\nselected=CAM,SK-W,\r\nosclogin=Вася Ёжиков\r\noscpassword=Пароль"\\1\r\n',['SpeedCam.bkm']); a.run('/auto'); chk('русские логин и пароль дошли до сервера без искажений',o.auth[:1]==[('Вася Ёжиков','Пароль"\\1')],o.auth)
     P=[('SK','17.10','48.15'),('SK','21.25','48.72'),('CZ','14.4','50.1')]
     q,a,L=go('g3','RU,CZ,SK,HR','SK-W,',P); chk('отмечены 4 страны, карта одна - запрошена только Словакия',q==[['SK']] and bkm(a).count(b'|48.')==2 and b'50.1' not in bkm(a),(q,L))
     q,a,L=go('g4','RU,CZ,SK','SK-W,CZ-OVRV,',P); chk('обзорная рядом с областной страну не добавляет',q==[['SK']],(q,L))

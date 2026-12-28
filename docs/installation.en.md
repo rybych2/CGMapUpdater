@@ -40,7 +40,7 @@ The installer finds the CityGuide folder itself: it is `CityGuide` or `Navi\City
 
 The downloader opens from CityGuide: Settings → Maps → "Update maps". If your CityGuide build has a modified menu, the path may differ: the installer shows it on its last screen.
 
-Starting the downloader from CityGuide has been tested only with the stock shell of the head unit. With custom shells it is not guaranteed: close CityGuide and start `CGMapUpdater.exe` from the CityGuide folder separately, through a launcher or the engineering menu.
+Starting the downloader from CityGuide has been tested with the stock shell of the head unit and with VestaHome. With other custom shells it is not guaranteed: close CityGuide and start `CGMapUpdater.exe` from the CityGuide folder separately, through a launcher or the engineering menu.
 
 Downloading needs internet over Wi-Fi, for example a hotspot on your phone. **Speed cameras need an account at [openspeedcam.net](https://openspeedcam.net):** register there and enter the login and password in the downloader settings (gear icon).
 

@@ -7,6 +7,8 @@ You need Windows x64 and Python 3. Put the tools into `native/tools`:
 - `native/tools/llvm`: [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases), build `20261215-msvcrt-x86_64`;
 - `native/tools/bearssl-0.6`: [BearSSL 0.6](https://bearssl.org/).
 
+The program icon needs Pillow: `pip install pillow`. Without it the exe is built without an icon.
+
 ```
 cd native
 python -X utf8 build.py ce CGMapUpdater src/app.c src/net.c src/util.c src/lite.c src/zl.c src/cams.c src/regions.c src/devinfo.c src/nav.c src/selfupd.c
