@@ -1435,7 +1435,7 @@ static void start(DWORD cmd)
 /* ================================================================ интерфейс */
 enum { ID_UP = 101, ID_DOWN, ID_BACK, ID_FILTER, ID_RELOAD, ID_LITE, ID_CAMAREA, ID_GO, NBTN = 8, ID_LOGIN = 201, ID_PASS };
 /* экраны: список; настройки (шестерёнка) и то, что открывается из них: страны, папка карт */
-enum { SC_MAIN, SC_SET, SC_CTY, SC_DIR, SC_NEW };       /* SC_NEW - «Что нового» перед обновлением загрузчика */
+enum { SC_MAIN, SC_SET, SC_CTY, SC_DIR, SC_NEW, SC_BAK };       /* SC_NEW - «Что нового» перед обновлением загрузчика, SC_BAK - удаление прежних версий карт */
 static int new_h;                   /* высота этого текста */
 static int g_scr, g_netbar;         /* g_netbar - полоса над списком: 1 - «Нет интернета», 2 - «Вышла новая версия» */
 static int g_info;
@@ -1490,14 +1490,14 @@ static void layout(HWND w)
     MoveWindow(btn[1], bx + bw / 2, top + g, bw / 2 - g, bh, TRUE);
     for (i = ID_FILTER; i <= ID_GO; i++) MoveWindow(B(i), bx, top + g + (i - ID_FILTER + 1) * (bh + g), bw - g, bh, TRUE);
     /* «Готово» - на месте «Скачать», а на экране настроек вверху: снизу выезжает системная клавиатура */
-    MoveWindow(B(ID_BACK), bx, top + g + (g_scr == SC_SET ? 0 : g_scr == SC_NEW ? ID_GO - ID_FILTER : ID_GO - ID_FILTER + 1) * (bh + g), bw - g, bh, TRUE);
+    MoveWindow(B(ID_BACK), bx, top + g + (g_scr == SC_SET ? 0 : g_scr >= SC_NEW ? ID_GO - ID_FILTER : ID_GO - ID_FILTER + 1) * (bh + g), bw - g, bh, TRUE);
     for (i = 0; i < 2; i++) MoveWindow(ed[i], 16, top + i * RH + RH - 40, rcList.right - 32, 34, TRUE);
     clamp();
 }
 static void update_filter_btn(void) { SetWindowTextW(B(ID_FILTER), g_only_sel ? T(L"Показать все", L"Show all", L"Alle zeigen") : T(L"Только отмеч.", L"Selected only", L"Nur markierte")); }
 static void update_lite_btn(void) { SetWindowTextW(B(ID_LITE), g_lite ? T(L"Оптимизация: да", L"Optimize: yes", L"Optimieren: ja") : T(L"Оптимизация: нет", L"Optimize: no", L"Optimieren: nein")); }
 static void update_camarea_btn(void) { SetWindowTextW(B(ID_CAMAREA), g_cam_area ? T(L"Камеры: мои карты", L"Cameras: my maps", L"Blitzer: Auswahl") : T(L"Камеры: все", L"Cameras: all", L"Blitzer: alle")); }
-static void update_go_btn(void) { SetWindowTextW(B(ID_GO), g_scr == SC_NEW ? T(L"Обновить", L"Update", L"Aktualisieren") : g_busy && !g_quiet ? T(L"Стоп", L"Stop", L"Stopp") : T(L"Скачать", L"Download", L"Laden")); }
+static void update_go_btn(void) { SetWindowTextW(B(ID_GO), g_scr == SC_BAK ? T(L"Удалить", L"Delete", L"Löschen") : g_scr == SC_NEW ? T(L"Обновить", L"Update", L"Aktualisieren") : g_busy && !g_quiet ? T(L"Стоп", L"Stop", L"Stopp") : T(L"Скачать", L"Download", L"Laden")); }
 
 /* выбор стран и папки карт поверх списка */
 #define g_cpick (g_scr == SC_CTY)
@@ -1546,18 +1546,38 @@ static void sip_tick(void)
     if (nlog < 2) { nlog = 2; logw(L"системная клавиатура: %d,%d-%d,%d%s", (int)r.left, (int)r.top, (int)r.right, (int)r.bottom, o == g_wnd ? L", закрыта окном загрузчика" : L""); }
     if (o == g_wnd || o == btn[0] || o == B(ID_BACK)) SetWindowPos(k, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
+/* Прежние версии карт в резервной папке. Камеры и недокачанные файлы (.part) сюда не входят */
+#define MAXBAK 100
+static char bak_f[MAXBAK][64]; static DWORD bak_kb[MAXBAK], bak_all; static int nbak;       /* bak_all - КБ, вместе с непоместившимися; nbak - всего */
+static void bak_scan(void)
+{
+    WCHAR p[MAX_PATH]; WIN32_FIND_DATAW fd; HANDLE h;
+    nbak = 0; bak_all = 0;
+    if (!g_mapsdir[0]) return;
+    path_join(p, g_backupdir, L"*.cgnet"); h = FindFirstFileW(p, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        DWORD kb = fd.nFileSizeLow / 1024 + fd.nFileSizeHigh * 4194304u;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        if (nbak < MAXBAK) { w2utf8(bak_f[nbak], fd.cFileName, 64); bak_kb[nbak] = kb; }
+        nbak++; bak_all += kb;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+#define BAK_MB(kb) ((int)(((kb) + 1023) / 1024))
 static void show_scr(int scr)
 {
     int i;
     if (g_scr == SC_SET) { SetFocus(g_wnd); set_commit(); }     /* убрать клавиатуру и сохранить введённое */
     if (scr == SC_SET) for (i = 0; i < 2; i++) { WCHAR t[130]; utf82w(t, i ? g_oscpass : g_osclogin, 130); SetWindowTextW(ed[i], t); EnableWindow(ed[i], !dl_busy()); }
+    if (scr == SC_SET || scr == SC_BAK) bak_scan();
     g_scr = scr; cty_off = 0; layout(g_wnd);
     for (i = ID_UP; i <= ID_GO; i++) {
-        int on = i == ID_BACK ? scr != SC_MAIN : i <= ID_DOWN ? scr != SC_SET : scr == SC_MAIN || (scr == SC_NEW && i == ID_GO);
+        int on = i == ID_BACK ? scr != SC_MAIN : i <= ID_DOWN ? scr != SC_SET : scr == SC_MAIN || (scr >= SC_NEW && i == ID_GO);
         ShowWindow(B(i), on ? SW_SHOW : SW_HIDE);
     }
     for (i = 0; i < 2; i++) ShowWindow(ed[i], scr == SC_SET ? SW_SHOW : SW_HIDE);
-    SetWindowTextW(B(ID_BACK), scr == SC_NEW ? T(L"Позже", L"Later", L"Später") : T(L"Готово", L"Done", L"Fertig")); update_go_btn();
+    SetWindowTextW(B(ID_BACK), scr == SC_BAK ? T(L"Отмена", L"Cancel", L"Abbrechen") : scr == SC_NEW ? T(L"Позже", L"Later", L"Später") : T(L"Готово", L"Done", L"Fertig")); update_go_btn();
     InvalidateRect(g_wnd, 0, FALSE);
 }
 /* во время скачивания настройки не меняются: ими пользуется рабочий поток */
@@ -1704,7 +1724,7 @@ static void draw_scroll(HDC dc, int tot, int off)
 /* ---------------- выбор стран */
 static void cty_clamp(void)
 {
-    int max = (g_scr == SC_NEW ? new_h : (g_scr == SC_DIR ? ndirs : ncord) * RH) - (rcList.bottom - rcList.top);
+    int max = (g_scr >= SC_NEW ? new_h : (g_scr == SC_DIR ? ndirs : ncord) * RH) - (rcList.bottom - rcList.top);
     if (cty_off > max) cty_off = max;
     if (cty_off < 0) cty_off = 0;
 }
@@ -1866,12 +1886,13 @@ static void draw_dirs(HDC dc, HBRUSH white, HBRUSH selb, HPEN line, HPEN box, HP
 }
 
 /* ---------------- настройки */
-enum { SET_LOGIN, SET_PASS, SET_DIR, SET_CTY, SET_VER, SET_N };      /* поля ввода - вверху, чтобы их не закрыла клавиатура */
+enum { SET_LOGIN, SET_PASS, SET_DIR, SET_CTY, SET_BAK, SET_VER, SET_N };      /* поля ввода - вверху, чтобы их не закрыла клавиатура */
 static int set_i(int row) { return row >= SET_DIR && !g_dirpick ? row + 1 : row; }      /* строка экрана -> пункт */
 static void set_tap(HWND w, int i)
 {
     i = set_i(i);
     if (i == SET_DIR) dir_open(); else if (i == SET_CTY) cty_open(w);
+    else if (i == SET_BAK) { if (nbak && !set_locked()) show_scr(SC_BAK); }
     else if (i == SET_VER) {
         if (dl_busy()) set_locked(); else if (g_updst == 2) show_scr(SC_NEW);
         else if (!(g_busy && (g_quiet || g_cmd == CMD_UPD))) { g_updst = 0; start(CMD_UPDCHK); refresh(); }
@@ -1906,6 +1927,10 @@ static void draw_set(HDC dc, HBRUSH white, HPEN line)
             if (g_updst == 2) wfmt(v, 200, T(L"%s, вышла %a: нажмите, чтобы посмотреть и обновить", L"%s, version %a is out: tap to see and update", L"%s, neu: %a - zum Ansehen und Aktualisieren tippen"), APP_VER, g_upd.ver);
             else wfmt(v, 200, L"%s%s", APP_VER, g_quiet || (g_busy && g_cmd == CMD_UPDCHK) ? T(L", проверяю…", L", checking…", L", wird geprüft…") : g_updst == 1 ? T(L", последняя", L", up to date", L", aktuell") : g_updst == 3 ? T(L", проверить обновление не удалось, нажмите для повтора", L", could not check for an update, tap to retry", L", Prüfung fehlgeschlagen, zum Wiederholen tippen") : T(L", нажмите, чтобы проверить обновление", L", tap to check for an update", L", zum Prüfen tippen"));
         }
+        else if (i == SET_BAK) {
+            h = T(L"Удалить прежние версии карт", L"Delete previous map versions", L"Frühere Kartenversionen löschen");
+            if (nbak) wfmt(v, 200, T(L"карт: %d, занимают %d МБ", L"maps: %d, %d MB", L"Karten: %d, %d MB"), nbak, BAK_MB(bak_all)); else wcpy(v, T(L"удалять нечего", L"nothing to delete", L"nichts zu löschen"));
+        }
         else {
             h = T(L"Страны", L"Countries", L"Länder");
             for (k = n = 0; k < g_ncty; k++) if (g_cty[k].on) { if (n++) wcat(v, L", "); wcat(v, cty_name(&g_cty[k])); if (wlen(v) > 100) { wcat(v, L"…"); break; } }
@@ -1920,6 +1945,49 @@ static void draw_set(HDC dc, HBRUSH white, HPEN line)
         SelectObject(dc, line); pt[0].x = 0; pt[0].y = y + RH - 1; pt[1].x = rcList.right; pt[1].y = y + RH - 1; Polyline(dc, pt, 2);
     }
     SelectObject(dc, GetStockObject(BLACK_PEN)); DeleteObject(ch);
+}
+/* ---------------- удаление прежних версий карт */
+static void bak_delete(void)
+{
+    WCHAR p[MAX_PATH]; WIN32_FIND_DATAW fd; HANDLE h; int n = 0, bad = 0; DWORD kb = 0, e = 0;
+    if (set_locked()) return;
+    path_join(p, g_backupdir, L"*.cgnet"); h = FindFirstFileW(p, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            path_join(p, g_backupdir, fd.cFileName);
+            if (DeleteFileW(p)) { n++; kb += fd.nFileSizeLow / 1024 + fd.nFileSizeHigh * 4194304u; logw(L"прежняя версия удалена: %s", p); }
+            else { e = GetLastError(); bad++; logw(L"прежняя версия не удалена: %s, ошибка %u", p, (unsigned)e); }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    if (bad) status(T(L"Удалено карт: %d. Не удалось удалить: %d (ошибка %u).", L"Maps deleted: %d. Could not delete: %d (error %u).", L"Karten gelöscht: %d. Nicht gelöscht: %d (Fehler %u)."), n, bad, (unsigned)e);
+    else status(T(L"Удалено прежних версий карт: %d, освобождено %d МБ.", L"Previous map versions deleted: %d, %d MB freed.", L"Frühere Kartenversionen gelöscht: %d, %d MB frei."), n, BAK_MB(kb));
+    show_scr(SC_SET);
+}
+static void draw_bak(HDC dc, HBRUSH white)
+{
+    RECT r; int i, y = rcList.top + 10 - cty_off, y0 = y; WCHAR t[80];
+    FillRect(dc, &rcList, white); SelectObject(dc, fInfo); SetTextColor(dc, RGB(90, 90, 90));
+    r.left = 16; r.right = rcList.right - 16; r.top = r.bottom = y;
+    {
+        const WCHAR *s = T(L"При обновлении прежняя версия карты сохраняется, чтобы её можно было вернуть. Установленные карты останутся. Удалённое вернуть нельзя.",
+                           L"On update the previous version of a map is kept so that you can go back to it. Installed maps will stay. Deleted files cannot be restored.",
+                           L"Beim Update bleibt die frühere Version einer Karte erhalten, damit Sie zurück können. Installierte Karten bleiben. Gelöschtes lässt sich nicht wiederherstellen.");
+        DrawTextW(dc, s, -1, &r, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT); r.right = rcList.right - 16;
+        DrawTextW(dc, s, -1, &r, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX); y = r.bottom + 12;
+    }
+    for (i = 0; i < nbak && i < MAXBAK; i++, y += 32) {
+        char c[64]; int k = (int)strlen(bak_f[i]);
+        if (y >= rcList.bottom || y + 32 <= rcList.top) continue;
+        afmt(c, sizeof c, "%s", bak_f[i]);
+        if (k > 10 && !strcmp(c + k - 10, "-OSM.cgnet")) { c[k - 10] = 0; wfmt(t, 80, L"%s", region_name(c)); } else wfmt(t, 80, L"%a", c);
+        r.left = 16; r.right = rcList.right - 110; r.top = y; r.bottom = y + 30; SelectObject(dc, fName); SetTextColor(dc, RGB(0, 0, 0));
+        DrawTextW(dc, t, -1, &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | ELL);
+        wfmt(t, 80, T(L"%d МБ", L"%d MB", L"%d MB"), BAK_MB(bak_kb[i])); r.left = r.right; r.right = rcList.right - 16;
+        SelectObject(dc, fInfo); SetTextColor(dc, RGB(90, 90, 90)); DrawTextW(dc, t, -1, &r, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    new_h = y - y0 + 20; draw_scroll(dc, new_h, cty_off);
 }
 /* ---------------- что нового в вышедших версиях загрузчика */
 static void draw_new(HDC dc, HBRUSH white)
@@ -2017,6 +2085,7 @@ static void draw(HDC dc, int W, int H)
     if (g_info) { draw_info(dc, white, line); goto list_done; }
     if (g_scr == SC_SET) { draw_set(dc, white, line); goto list_done; }
     if (g_scr == SC_NEW) { cty_clamp(); draw_new(dc, white); goto list_done; }
+    if (g_scr == SC_BAK) { cty_clamp(); draw_bak(dc, white); goto list_done; }
     if (g_cpick) { cty_clamp(); draw_cty(dc, white, selb, line, box, tick); goto list_done; }
     if (g_scr == SC_DIR) { HPEN dot = CreatePen(PS_SOLID, 9, RGB(0, 130, 0)); cty_clamp(); draw_dirs(dc, white, selb, line, box, dot); SelectObject(dc, line); DeleteObject(dot); goto list_done; }
     /* список */
@@ -2067,6 +2136,7 @@ list_done:
     r.top = rcList.bottom; r.bottom = H; FillRect(dc, &r, bg);
     if (g_scr == SC_SET) wcpy(hd, dl_busy() ? T(L"Настройки: идёт загрузка, изменить можно после неё или после «Стоп»", L"Settings: locked until the download ends or is stopped", L"Einstellungen: gesperrt, bis der Download endet oder gestoppt wird") : T(L"Настройки", L"Settings", L"Einstellungen"));
     else if (g_scr == SC_NEW) wfmt(hd, 600, T(L"Новая версия загрузчика: %a, у вас %s", L"New downloader version: %a, you have %s", L"Neue Downloader-Version: %a, installiert: %s"), g_upd.ver, APP_VER);
+    else if (g_scr == SC_BAK) wfmt(hd, 600, T(L"Удалить прежние версии карт: %d, %d МБ?", L"Delete previous map versions: %d, %d MB?", L"Frühere Kartenversionen löschen: %d, %d MB?"), nbak, BAK_MB(bak_all));
     else if (g_scr == SC_DIR) wcpy(hd, T(L"Где лежат карты навигатора", L"Where the navigator keeps its maps", L"Wo die Karten des Navigators liegen"));
     if (g_cpick) wcpy(hd, T(L"Отметьте страны, карты которых нужны, и нажмите «Готово»", L"Select the countries you need, then press \"Done\"", L"Benötigte Länder markieren und \"Fertig\" drücken"));
     SelectObject(dc, fHdr); SetTextColor(dc, RGB(40, 40, 40));
@@ -2229,7 +2299,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             int y = (short)((lp >> 16) & 0xFFFF);
             ReleaseCapture(); pressed = 0;
             if (!dragging && g_scr == SC_SET) set_tap(w, y >= rcList.top ? (y - rcList.top) / RH : -1);
-            else if (g_scr == SC_NEW) ;
+            else if (g_scr >= SC_NEW) ;
             else if (!dragging && g_scr == SC_DIR) {
                 int i = (y - rcList.top + cty_off) / RH;
                 if (y >= rcList.top && i >= 0 && i < ndirs) dsel = i;
@@ -2257,7 +2327,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             return 0;
         }
         switch (wp & 0xFFFF) {
-        case ID_BACK: if (g_scr == SC_CTY) cty_close(); else if (g_scr == SC_DIR) dir_close(); else show_scr(SC_MAIN); break;
+        case ID_BACK: if (g_scr == SC_CTY) cty_close(); else if (g_scr == SC_DIR) dir_close(); else show_scr(g_scr == SC_BAK ? SC_SET : SC_MAIN); break;
         case ID_UP:
             if (g_info) { info_off -= info_view_h() - INFO_LH; info_clamp(); } else if (g_scr) { cty_off -= (rcList.bottom - rcList.top) - RH; cty_clamp(); } else offset -= (rcList.bottom - rcList.top) - RH;
             InvalidateRect(w, 0, FALSE); break;
@@ -2276,6 +2346,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             status(g_cam_area ? T(L"Камеры - только в границах отмеченных карт (с запасом ~5 км). Применится при «Скачать».", L"Cameras only within the selected maps (plus ~5 km). Applied at the next \"Download\".", L"Blitzer nur im Gebiet der markierten Karten (plus ~5 km). Gilt ab dem nächsten \"Laden\".") : T(L"Камеры - вся выгрузка (по странам из osccountries=). Применится при «Скачать».", L"All exported cameras (countries from osccountries=). Applied at the next \"Download\".", L"Alle exportierten Blitzer (Länder aus osccountries=). Gilt ab dem nächsten \"Laden\"."));
             break;
         case ID_GO:
+            if (g_scr == SC_BAK) { bak_delete(); break; }
             if (g_scr == SC_NEW) { show_scr(SC_MAIN); start(CMD_UPD); break; }
             if (g_busy && !g_quiet) { g_stop = 1; net_abort(); status(T(L"Останавливаю…", L"Stopping…", L"Wird gestoppt…")); }
             else start(CMD_DOWNLOAD);

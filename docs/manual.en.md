@@ -101,9 +101,11 @@ Maps store the same names and properties many times. Optimization keeps one copy
 
 CityGuide keeps loaded map objects in a cache, but the cache is small. Large OSM maps do not fit, so the program reads them from disk again each time you move the map. This is what causes the lag.
 
-The patch enlarges this cache from 9 to 60 MB. Nothing else in CityGuide changes: maps, routes, settings and appearance stay the same.
+The patch enlarges this cache from 9 to 60 MB. Maps, routes and settings stay the same.
 
 - **Requirements:** CityGuide 7.9.7.240 with an unmodified `CityGuideCE.exe` and at least 300 MB of RAM on the device. Lada Vesta qualifies, Kalina and Granta do not.
+- **How to tell that the patch is applied:** the CityGuide loading screen shows version 7.9.7.241 at the bottom right. Without the patch it is 7.9.7.240.
+- **If the patch was applied by installer 2.9.4 or older,** the number stays 7.9.7.240. Start the new installer and press "Apply" or "Update".
 - **How to turn it on:** the patch is applied by the installer, `Updater.exe`, not by the downloader itself: check box "Patch CityGuide".
 - **How to remove it:** start the installer again, clear the check box and press "Apply". This restores the original program; its copy is kept in the `CGMapUpdater.bak` folder.
 - **If CityGuide starts closing by itself** or does not start, remove the patch.
@@ -117,6 +119,7 @@ Open them with the gear icon, return with "Done". They are locked during a downl
 - **OpenSpeedcam login and password**: sign-in for downloading cameras.
 - **Map folder**: appears only if there are several folders with maps. Choose the one CityGuide uses.
 - **Countries**: whose maps to show and update. Maps of a removed country stay in the navigator but are not updated.
+- **Delete previous map versions**: shows how much space the [backup copies of maps](#how-to-restore-the-previous-map) take and deletes them.
 - **Program version**: shows the downloader version and checks for updates.
 
 The language is the same as in CityGuide: Russian, English or German. Map names are not translated.
@@ -141,6 +144,8 @@ If downloads break off often, put the phone closer to the head unit and turn Blu
 ## How to restore the previous map
 
 Previous versions are next to the map folder, in a folder ending with `_backup`, for example `CGMaps_backup`. Close CityGuide and move the file back to the map folder.
+
+If you do not need the previous versions, free the space: gear icon → "Delete previous map versions". The downloader shows the list and asks for confirmation. Installed maps, cameras and unfinished downloads stay.
 
 ## Hidden CityGuide menu items
 

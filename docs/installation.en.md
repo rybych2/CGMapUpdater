@@ -49,6 +49,7 @@ For everything else see the [user manual](manual.en.md).
 The installer window has a check box "Patch CityGuide". The patch enlarges the map object cache in the CityGuide program itself, so that large maps are not loaded again each time you move the map. The downloader works without the patch too.
 
 - It needs CityGuide 7.9.7.240 with an unmodified `CityGuideCE.exe` and at least 300 MB of RAM on the device. Lada Vesta qualifies, Kalina and Granta do not: they have 128 MB. If the patch does not fit, the check box is disabled and the reason is shown below it.
+- With the patch the CityGuide loading screen shows version 7.9.7.241, without it 7.9.7.240.
 - The original program is kept.
 - To remove or restore the patch, start the installer again, change the check box and press "Apply".
 - If CityGuide closes by itself or does not start with the patch, remove the patch.
