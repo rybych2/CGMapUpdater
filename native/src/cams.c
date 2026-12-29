@@ -8,7 +8,6 @@
 #include "cams.h"
 
 #define T_RADAR   18059   /* Radar */
-#define T_SPEED   18950   /* Speed radar */
 #define T_ADV     18951   /* Advanced Speed radar */
 #define T_LIGHT   18952   /* Traffic Light Camera */
 #define T_TRIPOD  18958   /* Tripod */
@@ -48,7 +47,7 @@ static const struct { const char *name; int type; } osc_names[] = {
     { "\xca\xee\xed\xf2\xf0\xee\xeb\xfc\x20\xe4\xe2\xe8\xe6\xe5\xed\xe8\xff\x20\xef\xee\x20\xef\xee\xeb\xee\xf1\xe5", T_LIGHT },   /* Контроль движения по полосе */
     { "\xca\xe0\xec\xe5\xf0\xe0\x20\xf1\xf0\xe5\xe4\xed\xe5\xe9\x20\xf1\xea\xee\xf0\xee\xf1\xf2\xe8", T_ADV },   /* Камера средней скорости */
     { "\xcc\xee\xe1\xe8\xeb\xfc\xed\xe0\xff\x20\xe7\xe0\xf1\xe0\xe4\xe0", T_TRIPOD },   /* Мобильная засада */
-    { "\xd1\xf2\xe0\xf6\xe8\xee\xed\xe0\xf0\xed\xfb\xe9\x20\xef\xee\xf1\xf2\x20\xc4\xcf\xd1", T_SPEED },   /* Стационарный пост ДПС */
+    { "\xd1\xf2\xe0\xf6\xe8\xee\xed\xe0\xf0\xed\xfb\xe9\x20\xef\xee\xf1\xf2\x20\xc4\xcf\xd1", 0 },   /* Стационарный пост ДПС: своего типа в файле камер нет, пропустить */
     { "\xcc\xf3\xeb\xff\xe6", 0 },   /* Муляж */
     { "\xc2\xe8\xe4\xe5\xee\xea\xee\xed\xf2\xf0\xee\xeb\xfc", 0 },   /* Видеоконтроль */
 };
@@ -86,7 +85,7 @@ static int warn_dist(int type, int spd)
 {
     switch (type) {
     case T_LIGHT: return 250;
-    case T_ADV: case T_TRIPOD: case T_SPEED: return 500;
+    case T_ADV: case T_TRIPOD: return 500;
     }
     return spd >= 90 ? 600 : spd >= 70 ? 500 : 400;
 }
@@ -172,6 +171,7 @@ int cams_is_navitel(const unsigned char *d, int n)
     if (n - i >= 6 && !memcmp(d + i, "IDX,X,", 6)) return 1;
     for (; i < n && d[i] != '\n'; i++) {
         if (d[i] == ',') commas++;
+        else if (d[i] == '/' && commas >= 6) break;          /* строка без заголовка, но с комментарием */
         else if (!((d[i] >= '0' && d[i] <= '9') || d[i] == '.' || d[i] == '-' || d[i] == ' ' || d[i] == '\r')) return 0;
     }
     return commas >= 6;

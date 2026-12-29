@@ -47,9 +47,9 @@ The password is stored in the settings file as plain text. For openspeedcam.net,
 
 **Which countries.** Cameras are requested for the countries of the selected maps, five at most at a time. If no maps are selected, the countries of the installed maps are used.
 
-**"Cameras: my maps" and "Cameras: all".** The first mode keeps only cameras within the selected maps that are already downloaded, plus about 5 km. The file is smaller. The second mode keeps the whole export.
+**"Cameras: my maps" and "Cameras: country".** The first mode keeps only cameras within the selected maps that are already downloaded, plus about 5 km. The file is smaller. The second mode keeps the cameras of the whole country, or of all countries whose maps are selected.
 
-**What is included:** fixed cameras, red light and lane control, average speed cameras, mobile speed traps and police posts. Mobile traps are included only if confirmed within the last two years. Dummy cameras, speed bumps and other warnings are left out.
+**What is included:** fixed cameras, red light and lane control, average speed cameras and mobile speed traps. Mobile traps are included only if confirmed within the last two years. Police posts, dummy cameras, speed bumps and other warnings are left out.
 
 ## The map list
 
@@ -76,7 +76,7 @@ Map names are shown in Russian in every interface language; use the country and 
 | "Selected only" / "Show all" | shows only the selected maps or the whole list |
 | "Refresh list" | loads the map list from the server again |
 | "Optimize: yes / no" | turns [map optimization](#map-optimization) on or off |
-| "Cameras: my maps / all" | which [cameras](#speed-cameras-and-the-openspeedcam-account) to keep |
+| "Cameras: my maps / country" | which [cameras](#speed-cameras-and-the-openspeedcam-account) to keep |
 | Gear | [settings](#settings) |
 | Grey with a line | minimizes the window, the download goes on; return with the navigation button |
 | Blue "i" | program version and head unit information; tap "i" again to close |
@@ -112,9 +112,9 @@ The patch enlarges this cache from 9 to 60 MB. Maps, routes and settings stay th
 
 - **Requirements:** CityGuide 7.9.7.240 with an unmodified `CityGuideCE.exe` and at least 300 MB of RAM on the device. Lada Vesta qualifies, Kalina and Granta do not.
 - **How to tell that the patch is applied:** the CityGuide loading screen shows version 7.9.7.241 at the bottom right. Without the patch it is 7.9.7.240.
-- **If the patch was applied by installer 2.9.4 or older,** the number stays 7.9.7.240. Start the new installer and press "Apply" or "Update".
-- **How to turn it on:** the patch is applied by the installer, `Updater.exe`, not by the downloader itself: check box "Patch CityGuide".
-- **How to remove it:** start the installer again, clear the check box and press "Apply". This restores the original program; its copy is kept in the `CGMapUpdater.bak` folder.
+- **If the patch was applied by installer 2.9.4 or older,** the number stays 7.9.7.240. Start the new installer and press "Update patch".
+- **How to turn it on:** the patch is applied by the installer, `Updater.exe`, not by the downloader itself: the "Install patch" button.
+- **How to remove it:** start the installer again and press "Roll back patch". The downloader stays. This restores the original program; its copy is kept in the `CGMapUpdater.bak` folder.
 - **If CityGuide starts closing by itself** or does not start, remove the patch.
 
 The patch and [map optimization](#map-optimization) complement each other: an optimized map needs less space in the cache.
@@ -204,6 +204,6 @@ Almost everything can be changed in the program itself. The file is useful if yo
 
 **Cameras were not updated.** Check that the "Speed cameras" row is selected and that the login and password are entered in the settings. The reason is shown in the row itself and at the bottom of the window.
 
-**The map is drawn slowly.** Check that the map is optimized: the list should say "up to date, optimized". If it does, make sure the [CityGuide patch](#the-cityguide-patch) is applied. Start the installer `Updater.exe` again, [the same way as for the installation](installation.en.md), and look at the "Patch CityGuide" check box. If it is not selected, select it and press "Apply".
+**The map is drawn slowly.** Check that the map is optimized: the list should say "up to date, optimized". If it does, make sure the [CityGuide patch](#the-cityguide-patch) is applied. Start the installer `Updater.exe` again, [the same way as for the installation](installation.en.md), and if there is an "Install patch" button, press it.
 
 **Need help?** Open an [issue](https://github.com/rybych2/CGMapUpdater/issues), describe what you did and attach both logs: `CGMapUpdater.log` and the one for the previous day, `CGMapUpdater.old.log`.

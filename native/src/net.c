@@ -386,7 +386,7 @@ int http_request(const char *url, unsigned long long range_from, const char *bod
             extra[0] = 0;
             if (range_from) { char num[24]; k += afmt(extra + k, sizeof extra - k, "Range: bytes=%s-\r\n", u64_str(range_from, num)); }
             if (ck_jar[0] && strcmp(ck_host, host) == 0) k += afmt(extra + k, sizeof extra - k, "Cookie: %s\r\n", ck_jar);
-            if (body) k += afmt(extra + k, sizeof extra - k, "Content-Type: %s\r\nContent-Length: %d\r\n", ctype ? ctype : "application/json", (int)strlen(body));
+            if (body) k += afmt(extra + k, sizeof extra - k, "Accept-Encoding: identity\r\nContent-Type: %s\r\nContent-Length: %d\r\n", ctype ? ctype : "application/json", (int)strlen(body));
             afmt(req, sizeof req, "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: CGMapUpdater (WinCE)\r\nAccept: */*\r\n%sConnection: close\r\n\r\n",
                  body ? "POST" : "GET", path, host, extra);
         }

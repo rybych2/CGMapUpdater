@@ -9,7 +9,7 @@
    Что делает: копирует CGMapUpdater.exe (лежит рядом) в папку СитиГида, в default.ini пишет путь к нему
    (UpdaterPath=), в LangPack800x480.rsr открывает закомментированные пункты меню cg_update (подписывая его)
    и ещё три полезных: «Детализация карты», «Снимок экрана», «Треки» (g_extra).
-   По желанию (галочка) увеличивает кэш объектов карты в CityGuideCE.exe с 9 до 60 МБ: одна константа, и только если
+   По отдельной кнопке (патч, можно откатить) увеличивает кэш объектов карты в CityGuideCE.exe с 9 до 60 МБ: одна константа, и только если
    это в точности версия 7.9.7.240 (exe_look). Правятся файлы, которые уже стоят на магнитоле, свои версии взамен
    не подкладываются.
    Если оболочка другая или SD-карты нет, Updater.exe запускают руками из проводника (g_hand). СитиГид на других
@@ -25,7 +25,7 @@
 #define STOCK_UPD L"\\ResidentFlash\\CityGuide\\updater.exe"
 /* Номер установщика - свой. Номер загрузчика (APP_VER в plat.h) поднимаем, только когда меняется сам загрузчик:
    иначе всем предложится обновление, в котором ничего нового. */
-#define SETUP_VER L"2.9.7"
+#define SETUP_VER L"2.9.8"
 #define LANGPACK L"LangPack800x480.rsr"
 #define LOADER L"CGMapUpdater.exe"
 #define ID_B0 200
@@ -41,10 +41,10 @@ typedef unsigned char u8;
 typedef unsigned u32;
 
 static WCHAR g_cg[MAX_PATH], g_src[MAX_PATH], g_target[MAX_PATH], g_mark[MAX_PATH];
-static HWND g_wnd, g_btn[3], g_chk, g_down;          /* g_chk - галочка «кэш 60 МБ», g_down - что сейчас нажато */
+static HWND g_wnd, g_btn[3], g_chk, g_down;          /* g_chk - кнопка патча «кэш 60 МБ», g_down - что сейчас нажато */
 static HFONT g_ft, g_fb, g_fbs, g_fbtn, g_fb2, g_fb3, g_fsub;
 static WCHAR g_root[MAX_PATH];           /* пусто; при проверке на ПК - папка, изображающая корень магнитолы */
-static int g_hand, g_chkvis, g_want;    /* запустили руками; галочка показана; она отмечена */
+static int g_hand, g_chkvis, g_chkw;            /* запустили руками; строка патча показана */
 static WCHAR g_title[120], g_body[1400];
 static int g_act[3], g_nbtn, g_bad, g_count;
 static DWORD g_born, g_tick;
@@ -533,7 +533,7 @@ static int x_known, x_big, x_ram;               /* это та самая вер
 static int x_st;                                /* патч: 0 - нет, 1 - прежний, без номера, 2 - полный */
 static WCHAR x_ver[40];
 #define CAN_CACHE (x_known && (x_big || x_ram >= RAM_MIN))
-#define CACHE_DIRTY (CAN_CACHE && x_st != (g_want ? 2 : 0))
+#define PATCH_ON (x_st == 0 || (x_st == 1 && x_ram >= RAM_MIN))      /* что сделает кнопка: 1 - поставит (или обновит) патч, 0 - откатит */
 /* вернуть в b исходные байты; ответ - состояние патча, -1 - это не наш файл */
 static int nav_orig(u8 *b, u32 n)
 {
@@ -700,10 +700,10 @@ static int exe_ok(const u8 *b, u32 n)
     for (i = 0; i < rd16(b + pe + 6); i++, s += 40) { if (s + 40 > n) return 0; if (rd32(b + s + 16) && rd32(b + s + 20) + rd32(b + s + 16) > end) end = rd32(b + s + 20) + rd32(b + s + 16); }
     return end <= n;
 }
-/* Загрузчик, пункт меню и патч не зависят друг от друга: не вышло одно - остальное всё равно делаем.
+/* Загрузчик и пункт меню не зависят друг от друга: не вышло одно - другое всё равно делаем. Патч - отдельно, своей кнопкой (patch_run).
    Единственная связь: меню не должно вести в никуда, поэтому без загрузчика пункт не открываем и не удаляем загрузчик, пока пункт виден. */
-static int r_ldr, r_menu, r_patch;                              /* 1 - сделано или не требовалось, 0 - не вышло */
-static WCHAR w_ldr[300], w_menu[300], w_patch[300];             /* почему не вышло */
+static int r_ldr, r_menu;                              /* 1 - сделано или не требовалось, 0 - не вышло */
+static WCHAR w_ldr[300], w_menu[300];             /* почему не вышло */
 static int room(int mb)
 {
     ULARGE_INTEGER fr, a, c;
@@ -730,11 +730,9 @@ static int do_install(void)
     r_ldr = step(ok, w_ldr, L"загрузчик");
     r_menu = 1; w_menu[0] = 0;
     if (!HAND) r_menu = r_ldr && step(do_ini(1) && do_menu(1), w_menu, L"меню");       /* пункт - после загрузчика и пути */
-    r_patch = 1; w_patch[0] = 0;
-    if (CACHE_DIRTY) r_patch = step((!g_want || room(12)) && do_cache(g_want), w_patch, L"патч");
     look();
     if (r_ldr && r_menu && !ALL_SET) { wcpy(g_why, T(L"проверка после установки не прошла", L"the check after installing failed", L"Prüfung nach der Installation fehlgeschlagen")); r_ldr = s_same; if (r_ldr) r_menu = step(0, w_menu, L"меню"); else step(0, w_ldr, L"загрузчик"); }
-    ok = r_ldr && r_menu && r_patch;
+    ok = r_ldr && r_menu;
     logw(L"установка: %s", ok ? L"готово" : L"НЕ УДАЛАСЬ");
     return ok;
 }
@@ -744,10 +742,9 @@ static int do_remove(void)
     logw(L"--- удаление"); g_why[0] = 0;
     menu = step((!s_menu && !s_move) || do_menu(0), w_menu, L"меню");
     ok = step(!s_path || do_ini(0), w_ldr, L"путь");
-    r_patch = step(do_cache(0), w_patch, L"патч");
     if (menu && file_exists(g_target) && !DeleteFileW(g_target)) { why(T(L"не удалось удалить", L"could not delete", L"Löschen fehlgeschlagen"), g_target); ok = step(0, w_ldr, L"загрузчик"); }
-    wcpy(g_why, !menu ? w_menu : !ok ? w_ldr : w_patch);
-    ok = ok && menu && r_patch;
+    wcpy(g_why, !menu ? w_menu : w_ldr);
+    ok = ok && menu;
     logw(L"удаление: %s", ok ? L"готово" : L"НЕ УДАЛОСЬ");
     return ok;
 }
@@ -895,7 +892,7 @@ static void layout(void)
     GetClientRect(g_wnd, &r); y = r.bottom - 24 - 72;
     w = g_nbtn ? (r.right - 48 - gap * (g_nbtn - 1)) / g_nbtn : 0;
     if (w > 370) w = 370;
-    MoveWindow(g_chk, 24, y - 64, r.right - 48, 54, TRUE); ShowWindow(g_chk, g_chkvis ? SW_SHOW : 0);
+    MoveWindow(g_chk, 24, y - 72, g_chkw = w, 60, TRUE);       /* ровно над первой кнопкой */ ShowWindow(g_chk, g_chkvis && CAN_CACHE ? SW_SHOW : 0);
     for (i = 0; i < 3; i++) {
         if (i < g_nbtn) { MoveWindow(g_btn[i], 24 + i * (w + gap), y, w, 72, TRUE); ShowWindow(g_btn[i], SW_SHOW); }
         else ShowWindow(g_btn[i], 0);
@@ -904,8 +901,8 @@ static void layout(void)
 static void btn_text(int i)
 {
     WCHAR s[80]; const WCHAR *t = L"";
-    if (g_act[i] == A_INSTALL) t = !s_exe ? T(L"Установить", L"Install", L"Installieren") : ALL_SET && CACHE_DIRTY ? T(L"Применить", L"Apply", L"Übernehmen") : ALL_SET ? T(L"Установить снова", L"Reinstall", L"Neu installieren") : T(L"Обновить", L"Update", L"Aktualisieren");
-    if (g_act[i] == A_REMOVE) t = T(L"Удалить", L"Remove", L"Entfernen");
+    if (g_act[i] == A_INSTALL) t = !s_exe ? T(L"Установить загрузчик", L"Install downloader", L"Downloader installieren") : ALL_SET ? T(L"Установить снова", L"Reinstall", L"Neu installieren") : T(L"Обновить загрузчик", L"Update downloader", L"Downloader erneuern");
+    if (g_act[i] == A_REMOVE) t = T(L"Удалить загрузчик", L"Remove downloader", L"Downloader entfernen");
     if (g_act[i] == A_EXIT) t = g_hand ? T(L"Закрыть", L"Close", L"Schließen") : T(L"Открыть СитиГид", L"Open CityGuide", L"CityGuide öffnen");
     if (g_act[i] == A_MAPS) t = T(L"Штатные карты", L"Stock maps", L"Originalkarten");
     if (g_act[i] == A_ASIDE) t = T(L"Отложить", L"Set aside", L"Beiseitelegen");
@@ -925,8 +922,12 @@ static void screen(const WCHAR *title, int bad, int a0, int a1, int a2)
     layout(); InvalidateRect(g_wnd, 0, TRUE); UpdateWindow(g_wnd);
 }
 #define TAKE_OUT (g_hand ? T(L"Закройте это окно и запустите СитиГид как обычно.", L"Close this window and start CityGuide as usual.", L"Schließen Sie dieses Fenster und starten Sie CityGuide wie gewohnt.") : T(L"Нажмите «Открыть СитиГид» и только потом выньте SD-карту.", L"Press \"Open CityGuide\" and only then take the SD card out.", L"Drücken Sie \"CityGuide öffnen\" und nehmen Sie erst danach die SD-Karte heraus."))
-/* показать на этом экране галочку «кэш 60 МБ» */
-static void chk_show(void) { g_chkvis = 1; layout(); InvalidateRect(g_wnd, 0, TRUE); InvalidateRect(g_chk, 0, TRUE); }
+/* показать на этом экране строку патча: что это и своя кнопка */
+static void chk_show(void)
+{
+    g_chkvis = 1; SetWindowTextW(g_chk, !PATCH_ON ? T(L"Откатить патч", L"Roll back patch", L"Patch entfernen") : x_st ? T(L"Обновить патч", L"Update patch", L"Patch erneuern") : T(L"Установить патч", L"Install patch", L"Patch installieren"));
+    layout(); InvalidateRect(g_wnd, 0, TRUE);
+}
 /* чего не хватит без штатных карт; пусто - всё нужное из OSM уже скачано */
 static const WCHAR *maps_warn(void)
 {
@@ -1023,8 +1024,7 @@ static void scr_copy(void)
 static void scr_start(void)
 {
     look(); maps_look();
-    g_want = CAN_CACHE && !ALL_SET ? 1 : x_big;         /* при установке патч предлагаем сразу; когда всё стоит - показываем, как есть */
-    if (HAND && !(ALL_SET && x_st == 1)) { scr_copy(); if (x_sup) chk_show(); return; }
+    if (HAND) { scr_copy(); if (x_sup) chk_show(); return; }
     if (!s_exe && !s_path) {
         wfmt(g_body, 1400, T(L"Программа скачивает карты России и других стран и базу камер через Wi-Fi прямо на ММС.\n\nОна добавится в меню СитиГида: %s.%s Ваши карты, маршруты и настройки не изменятся.",
                              L"The program downloads maps of Russia and 32 other countries and the speed camera database over Wi-Fi right on the head unit.\n\nWhere it will appear: %s.%s Your maps, routes and settings will not change.",
@@ -1032,12 +1032,6 @@ static void scr_start(void)
              g_inmaps ? where() : T(L"Меню → Разное → Настройки → «Обновить карты»", L"\"Update maps\" in the CityGuide settings list", L"\"Karten laden\" in den CityGuide-Einstellungen"),
              s_extra ? L"" : T(L" Ещё откроются скрытые пункты «Детализация карты», «Снимок экрана» и «Треки».", L" The hidden items \"Detalisation level\", \"Screenshot\" and \"Tracks\" will be opened too.", L" Auch die versteckten Punkte \"Detaillierte Karte\", \"Bildschirmabzug\" und \"Tracks\" werden freigeschaltet."));
         screen(T(L"Установить загрузчик карт?", L"Install the map downloader?", L"Karten-Downloader installieren?"), 0, A_INSTALL, A_EXIT, 0);
-    } else if (ALL_SET && x_st == 1) {                   /* патч от установщика 2.9-2.9.4: осталось сменить номер */
-        g_want = 1;
-        wfmt(g_body, 1400, T(L"Загрузчик карт %s установлен, патч для СитиГида тоже стоит, но поставлен прежней версией установщика.\n\nНажмите «Применить», и на экране загрузки СитиГида вместо 7.9.7.240 будет 7.9.7.241. Так видно, что патч применён. Больше ничего не изменится.",
-                             L"The map downloader %s is installed. The CityGuide patch is applied too, but by an earlier version of the installer.\n\nPress \"Apply\", and the CityGuide loading screen will show 7.9.7.241 instead of 7.9.7.240, so you can see that the patch is applied. Nothing else will change.",
-                             L"Der Karten-Downloader %s ist installiert. Auch der CityGuide-Patch ist angewendet, aber von einer früheren Version des Installers.\n\nMit \"Übernehmen\" zeigt der Startbildschirm von CityGuide 7.9.7.241 statt 7.9.7.240. So sehen Sie, dass der Patch aktiv ist. Sonst ändert sich nichts."), inst_ver());
-        screen(T(L"Обновить патч для СитиГида?", L"Update the CityGuide patch?", L"CityGuide-Patch aktualisieren?"), 0, A_INSTALL, A_EXIT, A_REMOVE);
     } else if (ALL_SET) {
         wfmt(g_body, 1400, g_hand ? T(L"Загрузчик карт %s уже установлен, делать ничего не нужно.\n\n%s", L"The map downloader %s is already installed, nothing to do.\n\n%s", L"Der Karten-Downloader %s ist bereits installiert.\n\n%s") : T(L"Загрузчик карт %s уже установлен, делать ничего не нужно.\n\n%s Пока она вставлена, это окно будет появляться при каждом запуске навигации.",
                              L"The map downloader %s is already installed, nothing to do.\n\n%s While it is inserted, this window will appear at every start of navigation.",
@@ -1053,16 +1047,33 @@ static void scr_start(void)
     }
     chk_show();
 }
-static void chk_tap(void)
+/* патч ставится и откатывается отдельно от загрузчика */
+static void patch_run(void)
 {
+    const int on = PATCH_ON; int ok;
     if (!g_chkvis || !CAN_CACHE) return;
-    g_want = !g_want; g_count = 0;
-    if (ALL_SET) g_act[0] = CACHE_DIRTY ? A_INSTALL : A_EXIT;   /* всё уже стоит - менять только кэш */
-    btn_text(0); InvalidateRect(g_chk, 0, TRUE);
+    logw(on ? L"--- установка патча" : L"--- откат патча");
+    wcpy(g_body, T(L"Это займёт несколько секунд. Не вынимайте SD-карту и не выключайте зажигание.", L"This takes a few seconds. Do not remove the SD card or switch off the ignition.", L"Das dauert einige Sekunden. SD-Karte nicht entfernen und Zündung nicht ausschalten."));
+    screen(on ? T(L"Устанавливаю патч…", L"Applying the patch…", L"Patch wird installiert…") : T(L"Откатываю патч…", L"Rolling back the patch…", L"Patch wird entfernt…"), 0, 0, 0, 0);
+    g_why[0] = 0; ok = (!on || room(12)) && do_cache(on);
+    logw(L"патч: %s", ok ? L"готово" : L"НЕ УДАЛОСЬ");
+    if (!ok) {
+        logw(L"НЕ ВЫШЛО: патч: %s", g_why);
+        wfmt(g_body, 1400, T(L"Причина: %s.\n\nСитиГид продолжит работать. Можно попробовать ещё раз. Подробности - в файле CGSetup.log в папке UPDATE на карте.",
+                             L"Reason: %s.\n\nCityGuide will keep working. You can try again. Details are in CGSetup.log in the UPDATE folder on the card.",
+                             L"Grund: %s.\n\nCityGuide funktioniert weiter. Sie können es erneut versuchen. Details stehen in CGSetup.log im Ordner UPDATE auf der Karte."), g_why);
+        screen(on ? T(L"Патч установить не удалось", L"The patch could not be applied", L"Patch konnte nicht installiert werden") : T(L"Патч откатить не удалось", L"The patch could not be rolled back", L"Patch konnte nicht entfernt werden"), 1, A_START, A_EXIT, 0);
+        return;
+    }
+    if (on) wfmt(g_body, 1400, T(L"Кэш объектов карты увеличен. На экране загрузки СитиГид теперь пишет версию 7.9.7.241.\n\nЕсли СитиГид станет закрываться сам или не запустится, вставьте эту карту снова и нажмите «Откатить патч»: вернётся исходный СитиГид.\n\n%s",
+                         L"The map object cache is larger now. The CityGuide loading screen now shows version 7.9.7.241.\n\nIf it starts closing by itself or does not start, insert this card again and press \"Roll back patch\": the original CityGuide will be restored.\n\n%s",
+                         L"Der Cache für Kartenobjekte ist jetzt größer. Der Startbildschirm von CityGuide zeigt nun Version 7.9.7.241.\n\nFalls es sich von selbst schließt oder nicht startet, diese Karte erneut einlegen und \"Patch entfernen\" drücken: Das originale CityGuide wird wiederhergestellt.\n\n%s"), TAKE_OUT);
+    else wfmt(g_body, 1400, T(L"Программа СитиГид снова такая, какой была.\n\n%s", L"The CityGuide program is back to the original.\n\n%s", L"Das Programm CityGuide ist wieder im Originalzustand.\n\n%s"), TAKE_OUT);
+    screen(on ? T(L"Готово, патч установлен", L"Done, the patch is applied", L"Fertig, Patch installiert") : T(L"Готово, патч убран", L"Done, the patch is removed", L"Fertig, Patch entfernt"), 0, A_EXIT, A_START, 0);
 }
 static void run_action(int a)
 {
-    int ok, was = x_big, only = ALL_SET && CACHE_DIRTY, hand = HAND;
+    int ok, hand = HAND;
     g_count = 0;
     if (a == A_EXIT) { PostMessageW(g_wnd, WM_CLOSE, 0, 0); return; }
     if (a == A_MAPS) { scr_maps(); return; }
@@ -1080,12 +1091,10 @@ static void run_action(int a)
         if (r_ldr) wfmt(t, 420, L"%s: %s.\n", T(L"Загрузчик карт", L"Map downloader", L"Karten-Downloader"), yes); else wfmt(t, 420, L"%s: %s, %s.\n", T(L"Загрузчик карт", L"Map downloader", L"Karten-Downloader"), no[g_lang], w_ldr);
         wcat(g_body, t);
         if (r_ldr && !HAND) { if (r_menu) wfmt(t, 420, L"%s: %s.\n", T(L"Пункт в меню", L"Menu item", L"Menüpunkt"), yes); else wfmt(t, 420, L"%s: %s, %s.\n", T(L"Пункт в меню", L"Menu item", L"Menüpunkt"), no[g_lang], w_menu); wcat(g_body, t); }
-        if (!r_patch) { wfmt(t, 420, L"%s: %s, %s.\n", T(L"Патч СитиГида", L"CityGuide patch", L"CityGuide-Patch"), no[g_lang], w_patch); wcat(g_body, t); }
-        else if (x_big != was) { wfmt(t, 420, L"%s: %s.\n", T(L"Патч СитиГида", L"CityGuide patch", L"CityGuide-Patch"), x_big ? yes : T(L"убран", L"removed", L"entfernt")); wcat(g_body, t); }
         wcat(g_body, L"\n");
         if (r_ldr && (!r_menu || HAND)) by_hand();
         else wcat(g_body, T(L"СитиГид продолжит работать. Можно попробовать ещё раз. Подробности - в файле CGSetup.log в папке UPDATE на карте.", L"CityGuide will keep working. You can try again. Details are in CGSetup.log in the UPDATE folder on the card.", L"CityGuide funktioniert weiter. Sie können es erneut versuchen. Details stehen in CGSetup.log im Ordner UPDATE auf der Karte."));
-        screen(!r_ldr && x_big == was ? T(L"Установить не удалось", L"Installation failed", L"Installation fehlgeschlagen") : T(L"Установлено не всё", L"Not everything was installed", L"Nicht alles wurde installiert"), 1, A_INSTALL, A_EXIT, 0);
+        screen(!r_ldr ? T(L"Установить не удалось", L"Installation failed", L"Installation fehlgeschlagen") : T(L"Установлено не всё", L"Not everything was installed", L"Nicht alles wurde installiert"), 1, A_INSTALL, A_EXIT, 0);
         return;
     }
     if (!ok) {
@@ -1096,26 +1105,21 @@ static void run_action(int a)
         screen(T(L"Удалено не всё", L"Not everything was removed", L"Nicht alles wurde entfernt"), 1, A_REMOVE, A_EXIT, 0);
         return;
     }
-    if (a == A_INSTALL && only) {
-        if (x_big) wfmt(g_body, 1400, T(L"Кэш объектов карты увеличен. На экране загрузки СитиГид теперь пишет версию 7.9.7.241.\n\nЕсли СитиГид станет закрываться сам или не запустится, вставьте эту карту снова и снимите галочку: вернётся исходный СитиГид.\n\n%s",
-                             L"The map object cache is larger now. The CityGuide loading screen now shows version 7.9.7.241.\n\nIf it starts closing by itself or does not start, insert this card again and clear the check mark: the original CityGuide will be restored.\n\n%s",
-                             L"Der Cache für Kartenobjekte ist jetzt größer. Der Startbildschirm von CityGuide zeigt nun Version 7.9.7.241.\n\nFalls es sich von selbst schließt oder nicht startet, diese Karte erneut einlegen und das Häkchen entfernen: Das originale CityGuide wird wiederhergestellt.\n\n%s"), TAKE_OUT);
-        else wfmt(g_body, 1400, T(L"Программа СитиГид снова такая, какой была.\n\n%s", L"The CityGuide program is back to the original.\n\n%s", L"Das Programm CityGuide ist wieder im Originalzustand.\n\n%s"), TAKE_OUT);
-        screen(x_big ? T(L"Готово, патч применён", L"Done, the patch is applied", L"Fertig, Patch angewendet") : T(L"Готово, патч убран", L"Done, the patch is removed", L"Fertig, Patch entfernt"), 0, A_EXIT, A_START, 0);
-    } else if (a == A_INSTALL && HAND) {
-        g_body[0] = 0; by_hand(); if (x_big && !was) wcat(g_body, T(L"\n\nПатч для СитиГида применён, на экране загрузки будет версия 7.9.7.241.", L"\n\nThe CityGuide patch is applied, its loading screen will show version 7.9.7.241.", L"\n\nDer CityGuide-Patch ist angewendet, der Startbildschirm zeigt Version 7.9.7.241.")); wcat(g_body, L"\n\n"); wcat(g_body, TAKE_OUT);
+    if (a == A_INSTALL && HAND) {
+        g_body[0] = 0; by_hand(); wcat(g_body, L"\n\n"); wcat(g_body, TAKE_OUT);
         screen(T(L"Готово, загрузчик карт скопирован", L"Done, the map downloader is copied", L"Fertig, der Karten-Downloader ist kopiert"), 0, A_EXIT, 0, 0);
+        if (x_sup && CAN_CACHE && x_st != 2) chk_show();
     } else if (a == A_INSTALL) {
         wfmt(g_body, 1400, T(L"%s\n\nГде искать: %s. Для скачивания нужен Wi-Fi, например точка доступа на телефоне.",
                              L"%s\n\nWhere to find it: %s. Downloading needs Wi-Fi, for example a hotspot on your phone.",
                              L"%s\n\nSo finden Sie es: %s. Zum Laden wird WLAN benötigt, z. B. ein Hotspot vom Telefon."), TAKE_OUT, where());
         if (!m_cur.n) wcat(g_body, T(g_inmaps == 2 ? L"\n\nЕсли карта рисуется медленно: Карты → Вид → «Детализация карты», выберите пониже." : L"\n\nЕсли карта рисуется медленно: Настройки → Карты → Вид → «Детализация карты», выберите пониже.", L"\n\nIf the map draws slowly, choose a lower \"Detalisation level\" in the map view settings.", L"\n\nWird die Karte langsam gezeichnet: in den Ansichtseinstellungen der Karte \"Detaillierte Karte\" niedriger wählen."));      /* оба абзаца сразу не помещаются */
         else wcat(g_body, T(L"\n\nКогда скачаете новые карты, вставьте эту SD-карту снова и уберите штатные карты: они мешают.", L"\n\nAfter downloading new maps, insert this SD card again and remove the stock maps: they interfere.", L"\n\nNach dem Laden neuer Karten diese SD-Karte erneut einlegen und die Originalkarten entfernen: Sie stören."));
-        if (x_big && !was) wcat(g_body, T(L"\n\nПатч для СитиГида применён, на экране загрузки будет версия 7.9.7.241. Если СитиГид станет закрываться сам, вставьте эту карту снова и снимите галочку.", L"\n\nThe CityGuide patch is applied, its loading screen will show version 7.9.7.241. If CityGuide starts closing by itself, insert this card again and clear the check mark.", L"\n\nDer Patch für CityGuide ist angewendet, der Startbildschirm zeigt Version 7.9.7.241. Falls CityGuide sich von selbst schließt, diese Karte erneut einlegen und das Häkchen entfernen."));
         screen(T(L"Готово, загрузчик карт установлен", L"Done, the map downloader is installed", L"Fertig, der Karten-Downloader ist installiert"), 0, A_EXIT, MAPS_BTN, 0);
+        if (CAN_CACHE && x_st != 2) chk_show();                 /* патч ещё не стоит - предложить его здесь же */
     } else {
         wfmt(g_body, 1400, hand ? T(L"Программа удалена. Скачанные карты и настройки загрузчика остались.%s\n\n%s", L"The program is gone. Downloaded maps and the downloader settings are kept.%s\n\n%s", L"Das Programm wurde entfernt. Geladene Karten und die Einstellungen bleiben.%s\n\n%s") : T(L"Пункт меню убран, программа удалена. Скачанные карты и настройки загрузчика остались.%s\n\n%s", L"The menu item and the program are gone. Downloaded maps and the downloader settings are kept.%s\n\n%s", L"Menüpunkt und Programm wurden entfernt. Geladene Karten und die Einstellungen bleiben.%s\n\n%s"),
-             was && !x_big ? T(L" Патч убран, СитиГид снова исходный.", L" The patch is removed, CityGuide is the original again.", L" Der Patch ist entfernt, CityGuide ist wieder original.") : L"", TAKE_OUT);
+             x_st ? T(L" Патч для СитиГида остался, его можно откатить отдельно.", L" The CityGuide patch stays, it can be rolled back separately.", L" Der CityGuide-Patch bleibt, er lässt sich getrennt entfernen.") : L"", TAKE_OUT);
         screen(T(L"Загрузчик карт удалён", L"The map downloader was removed", L"Der Karten-Downloader wurde entfernt"), 0, A_EXIT, 0, 0);
     }
 }
@@ -1152,6 +1156,28 @@ static void fill(HDC dc, int l, int t, int r, int b, COLORREF c)
 {
     RECT q; HBRUSH h = CreateSolidBrush(c); q.left = l; q.top = t; q.right = r; q.bottom = b; FillRect(dc, &q, h); DeleteObject(h);
 }
+/* строка патча: слева кнопка g_chk, справа от неё пояснение; если патч не подходит - вместо кнопки причина */
+static void paint_patch(HDC dc, int W, int y)
+{
+    RECT t; WCHAR s[200]; HGDIOBJ of;
+    SetBkMode(dc, TRANSPARENT); t.top = y; t.right = W - 24;
+    if (CAN_CACHE) {
+        wcpy(s, !PATCH_ON ? T(L"Патч установлен: кэш карты увеличен. Если откатить, вернётся исходный СитиГид.", L"The patch is applied: the map cache is larger. Rolling back restores the original CityGuide.", L"Patch ist installiert: Der Kartencache ist größer. Entfernen stellt das originale CityGuide wieder her.")
+              : x_st ? T(L"Стоит прежний патч. С новым на экране загрузки будет видна версия 7.9.7.241.", L"An older patch is applied. With the new one the loading screen shows version 7.9.7.241.", L"Ein älterer Patch ist aktiv. Mit dem neuen zeigt der Startbildschirm Version 7.9.7.241.")
+              : T(L"Увеличивает кэш карты в самой программе СитиГид. Исходную можно вернуть.", L"Enlarges the map cache in the CityGuide program itself. The original can be restored.", L"Vergrößert den Kartencache im Programm CityGuide selbst. Rückgängig machbar."));
+        t.left = 24 + g_chkw + 16; t.bottom = y + 60; of = SelectObject(dc, g_fsub); SetTextColor(dc, C_TEXT);
+        DrawTextW(dc, s, -1, &t, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX); SelectObject(dc, of);
+        return;
+    }
+    fill(dc, 24, y, W - 24, y + 60, RGB(26, 30, 27)); t.left = 36; t.top = y + 5; t.bottom = y + 31;
+    of = SelectObject(dc, g_fb3); SetTextColor(dc, C_DIM);
+    DrawTextW(dc, T(L"Патч для СитиГида: увеличить кэш объектов карты", L"CityGuide patch: enlarge the map object cache", L"CityGuide-Patch: Kartencache vergrößern"), -1, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if (x_known) wcpy(s, T(L"Недоступно: на этой ММС слишком мало памяти.", L"Not available: this head unit has too little memory.", L"Nicht verfügbar: Dieses Gerät hat zu wenig Speicher."));
+    else if (!wcmp(x_ver, NAV_VER)) wcpy(s, T(L"Недоступно: версия 7.9.7.240, но её файл кем-то изменён. Нужен исходный.", L"Not available: version 7.9.7.240, but its file was modified. The original is needed.", L"Nicht verfügbar: Version 7.9.7.240, aber die Datei wurde verändert."));
+    else wfmt(s, 200, T(L"Недоступно: нужен СитиГид 7.9.7.240, а здесь %s.", L"Not available: CityGuide 7.9.7.240 is needed, this one is %s.", L"Nicht verfügbar: CityGuide 7.9.7.240 nötig, hier ist %s."), x_ver[0] ? x_ver : T(L"другая версия", L"another version", L"eine andere Version"));
+    SelectObject(dc, g_fsub); SetTextColor(dc, C_BAD); t.top = y + 31; t.bottom = y + 53;
+    DrawTextW(dc, s, -1, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX); SelectObject(dc, of);
+}
 static void paint(HDC dc)
 {
     RECT r, t, c; HGDIOBJ of; int top = 80, bot;
@@ -1161,12 +1187,14 @@ static void paint(HDC dc)
     of = SelectObject(dc, g_ft); SetTextColor(dc, g_bad ? C_BAD : C_TITLE);
     DrawTextW(dc, g_title, -1, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     fill(dc, 24, 65, r.right - 24, 66, g_bad ? RGB(150, 60, 40) : RGB(95, 125, 100));
-    bot = r.bottom - 24 - 72 - (g_chkvis ? 70 : 12);
+    bot = r.bottom - 24 - 72 - (g_chkvis ? 78 : 12);
     /* длинный текст, который не помещается, - шрифтом помельче */
     c = t; c.top = 0; c.bottom = 0; SelectObject(dc, g_fb); DrawTextW(dc, g_body, -1, &c, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
     if (c.bottom > bot - top) SelectObject(dc, g_fbs);
     SetTextColor(dc, C_TEXT); t.top = top; t.bottom = bot; DrawTextW(dc, g_body, -1, &t, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
     SelectObject(dc, g_fbtn); SetTextColor(dc, RGB(110, 110, 110)); t.top = r.bottom - 21; t.bottom = r.bottom - 2;
+    if (g_chkvis) paint_patch(dc, r.right, r.bottom - 24 - 72 - 72);
+    SelectObject(dc, g_fbtn); SetTextColor(dc, RGB(110, 110, 110));
     DrawTextW(dc, T(L"Установщик " SETUP_VER L"   " APP_COPY, L"Installer " SETUP_VER L"   " APP_COPY, L"Installer " SETUP_VER L"   " APP_COPY), -1, &t, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, of);
 }
@@ -1182,33 +1210,13 @@ static void paint_btn(HWND w, HDC dc)
     GetWindowTextW(w, s, 80); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(0, 0, 0)); of = SelectObject(dc, g_nbtn == 3 ? g_fb3 : g_fb2);
     DrawTextW(dc, s, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX); SelectObject(dc, of);
 }
-static void paint_chk(HWND w, HDC dc)
-{
-    RECT r, t; WCHAR s[200]; int can = CAN_CACHE; HGDIOBJ of, op; COLORREF c = can ? C_TITLE : RGB(110, 110, 110);
-    GetClientRect(w, &r); fill(dc, 0, 0, r.right, r.bottom, g_down == w && can ? RGB(50, 60, 52) : RGB(26, 30, 27));
-    fill(dc, 10, 10, 44, 44, c); fill(dc, 12, 12, 42, 42, RGB(0, 0, 0));
-    if (g_want) {
-        HPEN p = CreatePen(PS_SOLID, 5, c); POINT q[3]; q[0].x = 17; q[0].y = 27; q[1].x = 24; q[1].y = 35; q[2].x = 37; q[2].y = 18;
-        op = SelectObject(dc, p); Polyline(dc, q, 3); SelectObject(dc, op); DeleteObject(p);
-    }
-    SetBkMode(dc, TRANSPARENT); t = r; t.left = 58; t.right -= 8; t.top = 4; t.bottom = 30;
-    of = SelectObject(dc, g_fb3); SetTextColor(dc, can ? C_TEXT : C_DIM);
-    DrawTextW(dc, T(L"Применить патч для СитиГида: увеличить кэш объектов карты", L"Patch CityGuide: enlarge the map object cache", L"CityGuide patchen: Cache für Kartenobjekte vergrößern"), -1, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    if (x_big) wcpy(s, T(L"Патч применён. Снимите галочку, чтобы вернуть исходный СитиГид.", L"The patch is applied. Clear the check mark to restore the original CityGuide.", L"Patch ist angewendet. Häkchen entfernen, um das originale CityGuide wiederherzustellen."));
-    else if (can) wcpy(s, T(L"Будет изменена сама программа СитиГид. Исходная сохранится, её можно вернуть.", L"The CityGuide program itself will be changed. The original is kept and can be restored.", L"Das Programm CityGuide selbst wird geändert. Das Original bleibt gesichert."));
-    else if (x_known) wcpy(s, T(L"Недоступно: на этой ММС слишком мало памяти.", L"Not available: this head unit has too little memory.", L"Nicht verfügbar: Dieses Gerät hat zu wenig Speicher."));
-    else if (!wcmp(x_ver, NAV_VER)) wcpy(s, T(L"Недоступно: версия 7.9.7.240, но её файл кем-то изменён. Нужен исходный.", L"Not available: version 7.9.7.240, but its file was modified. The original is needed.", L"Nicht verfügbar: Version 7.9.7.240, aber die Datei wurde verändert."));
-    else wfmt(s, 200, T(L"Недоступно: нужен СитиГид 7.9.7.240, а здесь %s.", L"Not available: CityGuide 7.9.7.240 is needed, this one is %s.", L"Nicht verfügbar: CityGuide 7.9.7.240 nötig, hier ist %s."), x_ver[0] ? x_ver : T(L"другая версия", L"another version", L"eine andere Version"));
-    SelectObject(dc, g_fsub); SetTextColor(dc, can ? C_DIM : C_BAD); t.top = 29; t.bottom = 50;
-    DrawTextW(dc, s, -1, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX); SelectObject(dc, of);
-}
-/* кнопки и галочка; id окна - ID_B0 + номер, у галочки ID_CHK */
+/* кнопки; id окна - ID_B0 + номер, у кнопки патча ID_CHK */
 static LRESULT CALLBACK btnproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
 {
     PAINTSTRUCT ps; RECT r; int i, x = (short)(lp & 0xFFFF), y = (short)(lp >> 16 & 0xFFFF);
     switch (m) {
     case WM_ERASEBKGND: return 1;
-    case WM_PAINT: BeginPaint(w, &ps); if (w == g_chk) paint_chk(w, ps.hdc); else paint_btn(w, ps.hdc); EndPaint(w, &ps); return 0;
+    case WM_PAINT: BeginPaint(w, &ps); paint_btn(w, ps.hdc); EndPaint(w, &ps); return 0;
     case WM_SETTEXT: { LRESULT k = DefWindowProcW(w, m, wp, lp); InvalidateRect(w, 0, TRUE); return k; }
     case WM_LBUTTONDOWN: g_down = w; SetCapture(w); InvalidateRect(w, 0, TRUE); return 0;
     case WM_LBUTTONUP:
@@ -1240,7 +1248,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: paint(BeginPaint(w, &ps)); EndPaint(w, &ps); return 0;
     case WM_TIMER: tick(); return 0;
-    case WM_COMMAND: i = (int)(wp & 0xFFFF) - ID_B0; if (i == ID_CHK - ID_B0) chk_tap(); if (i >= 0 && i < g_nbtn) run_action(g_act[i]); return 0;
+    case WM_COMMAND: i = (int)(wp & 0xFFFF) - ID_B0; if (i == ID_CHK - ID_B0) patch_run(); if (i >= 0 && i < g_nbtn) run_action(g_act[i]); return 0;
     case WM_CLOSE: DestroyWindow(w); return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }

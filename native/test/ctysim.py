@@ -146,7 +146,7 @@ if case('немецкий'):
 if case('настройки'):
     I='version=28\r\ncountries=RU,CZ\r\ncamurl=-\r\nselected=CAM,\r\n'; I2=40+2*64+30
     a=App('s',I,['RU-ROS']); os.makedirs(a.d+'/CGMaps'); [open(a.d+'/CGMaps/%s-OSM.cgnet'%c,'wb').write(a.srv.data[c]) for c in('CZ-PL','RU-MOS')]
-    a.run(); a.seen('(RU,CZ)'); a.shot('s0')
+    a.run(); a.seen('(RU,CZ)'); a.shot('s0'); a.cmd(CAMAREA); chk('камеры: вся страна',a.btn(CAMAREA)=='Камеры: вся страна' and a.ini()['cams_area'].strip()=='0',a.btn(CAMAREA)); a.shot('s0c'); a.cmd(CAMAREA)
     a.gear(); chk('настройки открыты',a.vis(BACK) and not a.vis(GO) and not a.vis(UP)); a.shot('s1'); a.gear(); chk('шестерёнка закрывает',a.vis(GO) and not a.vis(BACK)); a.gear()
     a.item(S_DIR); chk('папки: есть прокрутка и «Готово»',a.vis(UP) and a.vis(BACK)); a.click(100,40+64+30,.2); a.shot('s3'); a.mark(); a.cmd(BACK); chk('папка сменилась',a.seen('Папка карт: ') and a.ini()['mapsdir'].endswith('\\s\\CGMaps'),a.ini()['mapsdir'])
     P='aB3 #;%&=~]|"Ёжz\\/'; val=lambda k:a.ini()[k].rstrip('\r'); chk('галочки целы',a.sel()=={'CAM'},a.sel())
@@ -189,11 +189,27 @@ if case('камеры'):                       # поддельный OpenSpeedc
     IN='osclogin=test\r\noscpassword=test\r\n'; bkm=lambda a:open(a.m+'/SpeedCam.bkm','rb').read()
     def go(n,cty,sel,pts=(),maps=(),ini=IN): o=Osc(list(pts)); a=App(n,'version=28\r\ncountries=%s\r\nselected=CAM,%s\r\n%s'%(cty,sel,ini),['SpeedCam.bkm',*maps]); a.run('/auto'); return o.asked,a,a.log()[-700:]
     q,a,L=go('g','RU,SK','SK-W,',ini=''); chk('без входа: объяснение, российская ссылка не берётся, файл цел',not q and 'без входа на OpenSpeedcam' in L and 'по ссылке' not in L and bkm(a)==b'old',L); a.run(); time.sleep(.6); a.shot('g2'); a.close()
+    class Raw(Osc):                             # сервер отвечает заданными байтами
+        def __init__(s,b):
+            Osc.__init__(s,[]); H=s.srv.RequestHandlerClass
+            def post(q): d=json.loads(q.rfile.read(int(q.headers['Content-Length']))); r=b if 'export' in q.path else b'{}'; q.send_response(200); q.send_header('Content-Length',str(len(r))); q.end_headers(); q.wfile.write(r)
+            H.do_POST=post
+    import gzip,random
+    big='IDX,X,Y,TYPE,SPEED,DIRTYPE,DIRECTION,DISTANCE,ANGLE // OpenSpeedcam\n'+''.join('%d,%.6f,%.6f,1,60,1,%d,300,20 // Статическая камера | Кордон\n'%(i,random.uniform(60,72),random.uniform(37,45),random.randrange(360)) for i in range(120000)); big=big.encode('cp1251'); g=gzip.compress(big); t0=time.time()
+    for n,b,w in (('y1',g,120000),('y2',g[:3]+b'\x18'+g[4:10]+b'PocketGis.txt\0c\0'+g[10:],120000),('y3',g[:-9000],None),('y4',g[:5000]+bytes([g[5000]^255])+g[5001:],None),('y5',gzip.compress('Нет объектов'.encode()),-1)):
+        o=Raw(b); a=App(n,'version=28\r\ncountries=UZ\r\nselected=CAM,\r\nosccountries=UZ\r\n'+IN,['SpeedCam.bkm']); a.run('/auto'); L=a.log()[-900:]; chk('сжатый ответ '+n,bkm(a).count(b'\n')==w+1 if w and w>0 else bkm(a)==b'old' and ('не удалось распаковать' if w is None else 'пришло «Нет объектов»') in L,L)
+    print('сжатые: %.1f с, %d КБ -> %d КБ'%(time.time()-t0,len(g)//1024,len(big)//1024))
+    P1='1,69.24,41.31,1,80,1,24,500,25 // Статическая камера | Кордон\n2,69.25,41.32,20,60,0,1,300,15 // Стационарный пост ДПС\n3,69.26,41.33,3,60,1,5,300,15 // Контроль проезда на красный\n'
+    o=Raw(('IDX,X,Y,TYPE,SPEED,DIRTYPE,DIRECTION,DISTANCE,ANGLE // OpenSpeedcam\n'+P1).encode('cp1251')); a=App('dps','version=28\r\ncountries=UZ\r\nselected=CAM,\r\nosccountries=UZ\r\n'+IN,['SpeedCam.bkm']); a.run('/auto'); chk('пост ДПС не попал, камеры на месте',[l.split(b'|')[0] for l in bkm(a).split(b'\r\n')[1:-1]]==[b'18059',b'18952'],bkm(a))
+    LN='4,69.240562,41.311081,1,80,1,24,500,25 // Статическая камера | Кордон\r\n'
+    for n,b,w in (('r1','Нет объектов для экспорта'.encode('cp1251'),'пришло «Нет объектов для экспорта»'),('r2','Нет объектов'.encode(),'пришло «Нет объектов»'),('r3',b'',None),('r4',b'IDX,X,Y,TYPE,SPEED,DIRTYPE,DIRECTION,DISTANCE,ANGLE // OpenSpeedcam 29-12-2026 18:25\r\n','нет камер'),('r5',LN.encode('cp1251'),0)):
+        o=Raw(b); a=App(n,'version=28\r\ncountries=UZ\r\nselected=CAM,\r\nosccountries=UZ\r\n'+IN,['SpeedCam.bkm']); a.run('/auto'); L=a.log()[-900:]; print(n,L.split('камеры: ')[-1][:160].strip()); chk('Узбекистан, ответ '+n,(b'41.311081' in bkm(a)) if w==0 else bkm(a)==b'old' and (w or 'пуст') in L,L)
+        if n=='r1': a.run(); time.sleep(.6); a.cmd(GO); time.sleep(1.5); a.shot('uz'); a.close()
     o=Osc([]); a=App('ru','version=28\r\ncountries=SK\r\nselected=CAM,SK-W,\r\nosclogin=Вася Ёжиков\r\noscpassword=Пароль"\\1\r\n',['SpeedCam.bkm']); a.run('/auto'); chk('русские логин и пароль дошли до сервера без искажений',o.auth[:1]==[('Вася Ёжиков','Пароль"\\1')],o.auth)
     P=[('SK','17.10','48.15'),('SK','21.25','48.72'),('CZ','14.4','50.1')]
     q,a,L=go('g3','RU,CZ,SK,HR','SK-W,',P); chk('отмечены 4 страны, карта одна - запрошена только Словакия',q==[['SK']] and bkm(a).count(b'|48.')==2 and b'50.1' not in bkm(a),(q,L))
     q,a,L=go('g4','RU,CZ,SK','SK-W,CZ-OVRV,',P); chk('обзорная рядом с областной страну не добавляет',q==[['SK']],(q,L))
-    q,a,L=go('g5','RU,CZ,SK','SK-W,CZ-OVRV,',P,ini=IN+'cams_area=0\r\n'); chk('«Камеры: все» - обзорная считается',q and sorted(q[0])==['CZ','SK'],(q,L))
+    q,a,L=go('g5','RU,CZ,SK','SK-W,CZ-OVRV,',P,ini=IN+'cams_area=0\r\n'); chk('«Камеры: вся страна» - обзорная считается',q and sorted(q[0])==['CZ','SK'],(q,L))
     q,a,L=go('g6','RU,CZ,SK','CZ-OVRV,',P); chk('только обзорная - её страна',q==[['CZ']],(q,L))
     q,a,L=go('g7','RU,CZ,SK','',P,['CZ-PL']); chk('карты не отмечены - страна установленной',q==[['CZ']],(q,L))
     q,a,L=go('g8','RU,CZ,SK','',P); chk('карт нет вовсе - ничего не запрошено, файл цел',not q and 'сначала отметьте карты' in L and bkm(a)==b'old',(q,L)); a.run(); time.sleep(.6); a.shot('g8'); a.close()

@@ -18,7 +18,7 @@ Use this if the shell of your head unit supports the standard CityGuide map upda
 1. Format the SD card as FAT32 and copy the whole `UPDATE` folder to its root.
 2. Insert the card into the head unit. CityGuide must not be running: if you have already opened it, close it with "Menu" → "Exit" or restart the unit.
 3. Tap the navigation tile on the screen.
-4. Instead of CityGuide you will see "Install the map downloader?". Press "Install".
+4. Instead of CityGuide you will see "Install the map downloader?". Press "Install downloader".
 5. When it says "Done", press "Open CityGuide" and only then take the card out.
 
 While the card is inserted, the installer opens every time you start navigation with the tile. If everything is already installed, CityGuide opens by itself after 20 seconds.
@@ -31,7 +31,7 @@ Use this if you have no SD card, the shell does not support it, or the first met
 2. **Close CityGuide with "Exit" in its menu.** Minimizing is not enough: while CityGuide is running, its files are in use and the installation will not start.
 3. Go to the Windows desktop through the engineering menu.
 4. Open the file explorer, find the `UPDATE` folder on the stick and start `Updater.exe`.
-5. Press "Install", and when it says "Done", press "Close".
+5. Press "Install downloader", and when it says "Done", press "Close".
 6. Start CityGuide as usual.
 
 The installer finds the CityGuide folder itself: it is `CityGuide` or `Navi\CityGuide` on any storage of the head unit.
@@ -48,12 +48,12 @@ For everything else see the [user manual](manual.en.md).
 
 ## The CityGuide patch
 
-The installer window has a check box "Patch CityGuide". The patch enlarges the map object cache in the CityGuide program itself, so that large maps are not loaded again each time you move the map. The downloader works without the patch too.
+The CityGuide patch has its own "Install patch" button in the installer window. It is applied and rolled back separately from the downloader. The patch enlarges the map object cache in the CityGuide program itself, so that large maps are not loaded again each time you move the map. The downloader works without the patch too.
 
-- It needs CityGuide 7.9.7.240 with an unmodified `CityGuideCE.exe` and at least 300 MB of RAM on the device. Lada Vesta qualifies, Kalina and Granta do not: they have 128 MB. If the patch does not fit, the check box is disabled and the reason is shown below it.
+- It needs CityGuide 7.9.7.240 with an unmodified `CityGuideCE.exe` and at least 300 MB of RAM on the device. Lada Vesta qualifies, Kalina and Granta do not: they have 128 MB. If the patch does not fit, there is no button and the reason is shown instead.
 - With the patch the CityGuide loading screen shows version 7.9.7.241, without it 7.9.7.240.
 - The original program is kept.
-- To remove or restore the patch, start the installer again, change the check box and press "Apply".
+- To remove the patch, start the installer again and press "Roll back patch".
 - If CityGuide closes by itself or does not start with the patch, remove the patch.
 
 ## Stock CityGuide maps
@@ -73,7 +73,7 @@ A map counts as stock if it is a `*.cgnet` file without `-OSM` at the end of its
 ## Updating and removing
 
 - The downloader offers its new versions itself, over the internet. You can also install them with the installer on top of the old one. It never replaces a newer downloader with an older one.
-- To remove the downloader, start the installer and press "Remove". This removes the patch too. Downloaded maps and settings stay.
+- To remove the downloader, start the installer and press "Remove downloader". The patch stays, it has its own "Roll back patch" button. Downloaded maps and settings stay.
 
 ## What changes in the CityGuide folder
 
@@ -82,7 +82,7 @@ A map counts as stock if it is a `*.cgnet` file without `-OSM` at the end of its
 | `CGMapUpdater.exe` | added |
 | `default.ini` | the `UpdaterPath=` line changes |
 | `LangPack800x480.rsr` | menu items are opened |
-| `CityGuideCE.exe` | changes only if the patch is selected |
+| `CityGuideCE.exe` | changes only if the patch is applied |
 
 The originals of the changed files are kept next to them, in the `CGMapUpdater.bak` folder.
 
@@ -91,6 +91,6 @@ The originals of the changed files are kept next to them, in the `CGMapUpdater.b
 - **CityGuide opened right away.** Check the folder and file names, restart the unit and tap the navigation tile again. If that does not help, install by hand with the second method.
 - **"Close CityGuide first", or nothing appears on start.** CityGuide is still running. Close it with "Exit" and start `Updater.exe` again.
 - **"CityGuide not found".** There is no `CityGuide` folder with `CityGuideCE.exe` on the storage of the head unit.
-- **"The downloader must be started by hand".** The "Update maps" item cannot be added to your version of CityGuide. Press "Install": the downloader is copied to the CityGuide folder, and the patch is applied too if it fits and is selected. You will have to start the downloader by hand: close CityGuide, go to the Windows desktop through the engineering menu and open `CGMapUpdater.exe` in the file explorer. The installer shows the full path on the screen.
-- **"Not everything was installed".** The downloader, the menu item and the patch are installed independently of each other. The screen says what worked, what did not and why. Fix the cause and press the install button again.
+- **"The downloader must be started by hand".** The "Update maps" item cannot be added to your version of CityGuide. Press "Install downloader": the downloader is copied to the CityGuide folder. The patch, if it fits, is applied with its own button. You will have to start the downloader by hand: close CityGuide, go to the Windows desktop through the engineering menu and open `CGMapUpdater.exe` in the file explorer. The installer shows the full path on the screen.
+- **"Not everything was installed".** The downloader and the menu item are installed independently of each other. The screen says what worked, what did not and why. Fix the cause and press the install button again.
 - **Another error.** Open an [issue](https://github.com/rybych2/CGMapUpdater/issues) and attach `CGSetup.log` from the `UPDATE` folder.

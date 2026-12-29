@@ -190,7 +190,7 @@ static int row_needs_dl(const Row *r) { return !r->cam && r->remote && !row_upto
 static int row_needs_lite(const Row *r) { return g_lite && !r->cam && row_uptodate(r) && !r->lite; }
 static int cam_has_url(void) { return g_camurl[0] && strcmp(g_camurl, "-") != 0; }
 /* страны, чьи камеры нужны, - по отмеченным картам, а не по кнопке «Страны». Обзорная карта считается, только если
-   областных не отмечено или нужны «Камеры: все» (иначе cam_boxes всё равно отсеет эту страну). Не отмечено ни одной
+   областных не отмечено или нужны «Камеры: вся страна» (иначе cam_boxes всё равно отсеет эту страну). Не отмечено ни одной
    карты - страны установленных. Сайт отдаёт не больше 5 за раз. Возвращает число подошедших карт. */
 static int cam_countries(char *out, int max)
 {
@@ -999,6 +999,27 @@ static int unzip_bkm(const unsigned char *z, int n, unsigned char **out)
     else if (method != 8 || zl_inflate(z + p, (int)csize, *out, (int)usize, 1) != (int)usize) { free(*out); *out = 0; return -1; }
     return (int)usize;
 }
+/* распаковать gzip: OpenSpeedcam отдаёт выгрузку сжатой, хотя его об этом не просят; длина или -1 */
+static int ungzip(const unsigned char *z, int n, unsigned char **out)
+{
+    int p = 10, k; unsigned usize, c = 0xFFFFFFFFu, fl;
+    if (n < 18 || z[0] != 0x1F || z[1] != 0x8B || z[2] != 8) return -1;
+    fl = z[3];
+    if (fl & 4) p += 2 + (int)rd16(z + p);
+    if (fl & 8) { while (p < n && z[p]) p++; p++; }
+    if (fl & 16) { while (p < n && z[p]) p++; p++; }
+    if (fl & 2) p += 2;
+    usize = rd32u(z + n - 4);
+    if (p > n - 8 || usize > 32 * 1024 * 1024) return -1;
+    *out = (unsigned char *)malloc(usize + 1);
+    if (!*out) return -1;
+    if (zl_inflate(z + p, n - 8 - p, *out, (int)usize, 1) == (int)usize) {
+        unsigned i;
+        for (i = 0; i < usize; i++) for (c ^= (*out)[i], k = 0; k < 8; k++) c = c >> 1 ^ (0xEDB88320u & (0u - (c & 1)));
+        if (~c == rd32u(z + n - 8)) return (int)usize;
+    }
+    free(*out); *out = 0; return -1;
+}
 /* скачать ответ в файл; 1 - да, 0 - остановлено, -1 - ошибка */
 static int dl_to_file(Row *r, const char *url, const char *body, const WCHAR *path, WCHAR *err, int errmax)
 {
@@ -1070,9 +1091,9 @@ static int osc_download(Row *r, const WCHAR *path, WCHAR *err, int errmax)
     GetLocalTime(&t);
     /* PocketGis: в отличие от Navitel сохраняет название типа (муляж и видеоконтроль не сливаются со
        стационарной камерой), модель комплекса и дистанцию предупреждения; без id точек - ~6,5 МБ на Россию.
-       Засады - только подтверждённые за 2 года. */
+       Засады - только подтверждённые за 2 года. Посты ДПС не берём: СитиГид назвал бы их мобильной камерой. */
     afmt(body, sizeof body, "{\"format\":\"PocketGis\",\"rating\":0,\"country\":[%s],"
-         "\"types\":[\"static_cam\",\"control_cam_red\",\"speed_cam\",\"mobile_ambush\",\"traffic_control_ot\",\"stationary_porst_dps\"],"
+         "\"types\":[\"static_cam\",\"control_cam_red\",\"speed_cam\",\"mobile_ambush\",\"traffic_control_ot\"],"
          "\"selectMiddlePoints\":false,\"withIdPoint\":false,\"extended\":false,\"saveToUserExport\":false,\"userExportName\":\"\","
          "\"confirmed\":\"%u-%s%u-%s%u\",\"selectOnlyConfirmed\":true}",
          cc, (unsigned)(t.wYear - 2), t.wMonth < 10 ? "0" : "", (unsigned)t.wMonth, t.wDay < 10 ? "0" : "", (unsigned)(t.wMonth == 2 && t.wDay == 29 ? 28 : t.wDay));
@@ -1097,29 +1118,53 @@ static int files_same(const WCHAR *a, const WCHAR *b)
     return same;
 }
 
+/* начало ответа сервера словами (UTF-8 или cp1251) - показать и записать в журнал, если это не файл камер */
+static void answer_text(WCHAR *d, int max, const unsigned char *p, int n)
+{
+    int i, k = 0, u8 = 1, sp = 1;
+    for (i = 0; i < n && i < 400 && u8; i++) {
+        int m = p[i] < 0x80 ? 0 : (p[i] & 0xE0) == 0xC0 ? 1 : (p[i] & 0xF0) == 0xE0 ? 2 : -1;
+        if (m < 0) u8 = 0;
+        while (m-- > 0 && i + 1 < n) if ((p[++i] & 0xC0) != 0x80) { u8 = 0; break; }
+    }
+    for (i = 0; i < n && k < max - 1; i++) {
+        unsigned c = p[i];
+        if (u8 && c >= 0xE0) { if (i + 2 >= n) break; c = (c & 15) << 12 | (p[i + 1] & 63) << 6 | (p[i + 2] & 63); i += 2; }
+        else if (u8 && c >= 0xC0) { if (i + 1 >= n) break; c = (c & 31) << 6 | (p[i + 1] & 63); i++; }
+        else if (c >= 0xC0) c = 0x410 + c - 0xC0;
+        else if (c == 0xA8 || c == 0xB8) c = c == 0xA8 ? 0x401 : 0x451;
+        else if (c >= 0x7F) c = '?';
+        if (c <= ' ') { if (sp) continue; c = ' '; sp = 1; } else sp = 0;
+        d[k++] = (WCHAR)c;
+    }
+    d[k] = 0;
+}
 static int has_bar(const unsigned char *p, int n) { while (n-- > 0) if (*p++ == '|') return 1; return 0; }
 /* привести скачанный файл к SpeedCam.bkm (part); число камер (0 - неизвестно) или -1 */
 static int cam_prepare(const WCHAR *dl, const WCHAR *part, WCHAR *err, int errmax)
 {
-    static unsigned char head[4096]; HANDLE f; DWORD n = 0, size; int i;
+    static unsigned char head[4096]; HANDLE f; DWORD n = 0, size; int i, gz;
     f = CreateFileW(dl, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
     if (f == INVALID_HANDLE_VALUE) { wfmt(err, errmax, T(L"не открыть скачанный файл", L"cannot open the downloaded file", L"geladene Datei lässt sich nicht öffnen")); return -1; }
     size = GetFileSize(f, 0);
     ReadFile(f, head, sizeof head, &n, 0);
-    if (n >= 4 && !memcmp(head, "PK\3\4", 4)) {        /* zip: достать bkm/txt и записать на место dl */
+    gz = n >= 3 && head[0] == 0x1F && head[1] == 0x8B && head[2] == 8;
+    if (gz || (n >= 4 && !memcmp(head, "PK\3\4", 4))) {        /* zip или gzip: распаковать и записать на место dl */
         unsigned char *z = (unsigned char *)malloc(size), *u = 0; DWORD rd = 0, wr; int un;
         if (!z) { CloseHandle(f); wfmt(err, errmax, T(L"нет памяти для zip", L"out of memory for the zip", L"zu wenig Speicher für die zip")); return -1; }
         SetFilePointer(f, 0, 0, FILE_BEGIN); ReadFile(f, z, size, &rd, 0); CloseHandle(f);
-        un = rd == size ? unzip_bkm(z, (int)size, &u) : -1;
+        un = rd != size ? -1 : gz ? ungzip(z, (int)size, &u) : unzip_bkm(z, (int)size, &u);
         free(z);
-        if (un < 0) { wfmt(err, errmax, T(L"не удалось распаковать zip", L"could not unpack the zip", L"zip lässt sich nicht entpacken")); return -1; }
+        if (un < 0) { wfmt(err, errmax, T(L"не удалось распаковать файл камер", L"could not unpack the camera file", L"Blitzerdatei lässt sich nicht entpacken")); return -1; }
+        logw(L"камеры: распаковано %u -> %u байт", (unsigned)size, (unsigned)un);
         f = CreateFileW(dl, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
         if (f == INVALID_HANDLE_VALUE || !WriteFile(f, u, (DWORD)un, &wr, 0) || wr != (DWORD)un) { if (f != INVALID_HANDLE_VALUE) CloseHandle(f); free(u); wfmt(err, errmax, T(L"ошибка записи (мало места?)", L"write error (disk full?)", L"Schreibfehler (Speicher voll?)")); return -1; }
         CloseHandle(f); free(u);
         return cam_prepare(dl, part, err, errmax);
     }
     CloseHandle(f);
-    for (i = 0; i < (int)n && (head[i] == ' ' || head[i] == '\r' || head[i] == '\n' || head[i] == '\t' || head[i] == 0xEF || head[i] == 0xBB || head[i] == 0xBF); i++) ;
+    i = 0; while (i < (int)n && (head[i] == ' ' || head[i] == '\r' || head[i] == '\n' || head[i] == '\t' || head[i] == 0xEF || head[i] == 0xBB || head[i] == 0xBF)) i++;
+    { WCHAR a[160]; answer_text(a, 160, head + i, (int)n - i); logw(L"камеры: ответ %u байт, начало: %s", (unsigned)size, a); }
     if (i >= (int)n) { wfmt(err, errmax, T(L"пустой файл", L"empty file", L"leere Datei")); return -1; }
     if (head[i] == '<' || head[i] == '{') { wfmt(err, errmax, T(L"вместо файла камер пришла страница (%a)", L"got a page instead of a camera file (%a)", L"statt der Blitzerdatei kam eine Seite (%a)"), head[i] == '{' ? "JSON" : "HTML"); return -1; }
     if (cams_is_navitel(head + i, (int)n - i)) return cams_convert(dl, part, err, errmax);
@@ -1129,7 +1174,8 @@ static int cam_prepare(const WCHAR *dl, const WCHAR *part, WCHAR *err, int errma
         if (!MoveFileW(dl, part)) { wfmt(err, errmax, T(L"ошибка перемещения файла (%u)", L"could not move the file (%u)", L"Datei lässt sich nicht verschieben (%u)"), (unsigned)GetLastError()); return -1; }
         return 0;
     }
-    wfmt(err, errmax, T(L"неизвестный формат файла камер", L"unknown camera file format", L"unbekanntes Format der Blitzerdatei"));
+    { WCHAR a[60]; answer_text(a, 60, head + i, (int)n - i);
+      wfmt(err, errmax, T(L"вместо файла камер пришло «%s»", L"got \"%s\" instead of a camera file", L"statt der Blitzerdatei kam \"%s\""), a); }
     return -1;
 }
 
@@ -1472,7 +1518,7 @@ static HFONT mkfont(int h, int bold)
 }
 static void layout(HWND w)
 {
-    RECT rc; int W, H, bw = 190, top = 40, bottom = 44, g = 4, bh, i, bx;
+    RECT rc; int W, H, bw = 200, top = 40, bottom = 44, g = 4, bh, i, bx;
     GetClientRect(w, &rc); W = rc.right; H = rc.bottom;
     RH = H < 400 ? 56 : 64;
     rcClose.left = W - 64; rcClose.top = 0; rcClose.right = W; rcClose.bottom = top;
@@ -1495,7 +1541,7 @@ static void layout(HWND w)
 }
 static void update_filter_btn(void) { SetWindowTextW(B(ID_FILTER), g_only_sel ? T(L"Показать все", L"Show all", L"Alle zeigen") : T(L"Только отмеч.", L"Selected only", L"Nur markierte")); }
 static void update_lite_btn(void) { SetWindowTextW(B(ID_LITE), g_lite ? T(L"Оптимизация: да", L"Optimize: yes", L"Optimieren: ja") : T(L"Оптимизация: нет", L"Optimize: no", L"Optimieren: nein")); }
-static void update_camarea_btn(void) { SetWindowTextW(B(ID_CAMAREA), g_cam_area ? T(L"Камеры: мои карты", L"Cameras: my maps", L"Blitzer: Auswahl") : T(L"Камеры: все", L"Cameras: all", L"Blitzer: alle")); }
+static void update_camarea_btn(void) { SetWindowTextW(B(ID_CAMAREA), g_cam_area ? T(L"Камеры: мои карты", L"Cameras: my maps", L"Blitzer: Auswahl") : T(L"Камеры: вся страна", L"Cameras: country", L"Blitzer: Land")); }
 static void update_go_btn(void) { SetWindowTextW(B(ID_GO), g_scr == SC_BAK ? T(L"Удалить", L"Delete", L"Löschen") : g_scr == SC_NEW ? T(L"Обновить", L"Update", L"Aktualisieren") : g_busy && !g_quiet ? T(L"Стоп", L"Stop", L"Stopp") : T(L"Скачать", L"Download", L"Laden")); }
 
 /* выбор стран и папки карт поверх списка */
@@ -2400,7 +2446,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
             InvalidateRect(w, 0, FALSE); break;
         case ID_CAMAREA:
             g_cam_area = !g_cam_area; update_camarea_btn(); save_settings();
-            status(g_cam_area ? T(L"Камеры - только в границах отмеченных карт (с запасом ~5 км). Применится при «Скачать».", L"Cameras only within the selected maps (plus ~5 km). Applied at the next \"Download\".", L"Blitzer nur im Gebiet der markierten Karten (plus ~5 km). Gilt ab dem nächsten \"Laden\".") : T(L"Камеры - вся выгрузка (по странам из osccountries=). Применится при «Скачать».", L"All exported cameras (countries from osccountries=). Applied at the next \"Download\".", L"Alle exportierten Blitzer (Länder aus osccountries=). Gilt ab dem nächsten \"Laden\"."));
+            status(g_cam_area ? T(L"Камеры - только в границах отмеченных карт (с запасом ~5 км). Применится при «Скачать».", L"Cameras only within the selected maps (plus ~5 km). Applied at the next \"Download\".", L"Blitzer nur im Gebiet der markierten Karten (plus ~5 km). Gilt ab dem nächsten \"Laden\".") : T(L"Камеры - по всей стране, а если отмечены карты разных стран, то по всем этим странам. Применится при «Скачать».", L"Cameras of the whole country, or of all countries whose maps are selected. Applied at the next \"Download\".", L"Blitzer im ganzen Land bzw. in allen Ländern der markierten Karten. Gilt ab dem nächsten \"Laden\"."));
             break;
         case ID_GO:
             if (g_scr == SC_BAK) { bak_delete(); break; }
